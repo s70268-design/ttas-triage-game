@@ -1,0 +1,2084 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>急診檢傷實戰模擬器 | 台灣衛福部 TTAS 五級檢傷教學遊戲</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入字體：Noto Sans TC (中文清晰易讀) 與 JetBrains Mono (生理監視器數字專用) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+
+    <style>
+        /* =========================================
+           急診指揮中心 & 生理監視器視覺風格
+           ========================================= */
+        :root {
+            --bg-er: #080d1a;
+            --panel-bg: rgba(15, 23, 42, 0.88);
+            --monitor-bg: #030712;
+            --ttas-1: #ef4444; /* 紅：復甦急救 */
+            --ttas-2: #f97316; /* 橘：危急 */
+            --ttas-3: #eab308; /* 黃：緊急 */
+            --ttas-4: #22c55e; /* 綠：次緊急 */
+            --ttas-5: #3b82f6; /* 藍：非緊急 */
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            min-height: 100vh;
+            background-color: var(--bg-er);
+            background-image:
+                radial-gradient(circle at 12% 10%, rgba(14, 165, 233, 0.12) 0%, transparent 40%),
+                radial-gradient(circle at 88% 90%, rgba(239, 68, 68, 0.08) 0%, transparent 40%),
+                linear-gradient(rgba(148, 163, 184, 0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(148, 163, 184, 0.03) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 28px 28px, 28px 28px;
+            color: #f8fafc;
+            font-family: 'Noto Sans TC', system-ui, sans-serif;
+            overflow-x: hidden;
+        }
+
+        .font-mono-num {
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        .clinical-card {
+            background: var(--panel-bg);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(148, 163, 184, 0.18);
+            box-shadow: 0 12px 32px -10px rgba(0, 0, 0, 0.65);
+        }
+
+        /* 急診床邊生理監視器外觀 */
+        .monitor-screen {
+            background: var(--monitor-bg);
+            border: 2px solid #1e293b;
+            box-shadow:
+                inset 0 0 24px rgba(0, 0, 0, 0.9),
+                0 10px 30px -8px rgba(0, 0, 0, 0.8);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .monitor-screen::after {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: repeating-linear-gradient(
+                0deg,
+                rgba(255, 255, 255, 0.015) 0px,
+                rgba(255, 255, 255, 0.015) 1px,
+                transparent 1px,
+                transparent 3px
+            );
+            pointer-events: none;
+        }
+
+        /* 心電圖波形掃描動畫 */
+        @keyframes ecgSweep {
+            0% { stroke-dashoffset: 400; }
+            100% { stroke-dashoffset: 0; }
+        }
+
+        .ecg-path {
+            stroke-dasharray: 400;
+            animation: ecgSweep 2.4s linear infinite;
+        }
+
+        /* 異常數值警示閃爍 */
+        @keyframes alarmBlink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.45; }
+        }
+
+        .vital-alarm {
+            animation: alarmBlink 0.95s ease-in-out infinite;
+        }
+
+        /* 檢傷五級按鈕專屬樣式 */
+        .ttas-btn {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 0.75rem 0.5rem;
+            border-radius: 1rem;
+            font-weight: 800;
+            cursor: pointer;
+            transition: all 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+            border: 2px solid transparent;
+            box-shadow: 0 6px 16px -4px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+            user-select: none;
+        }
+
+        .ttas-btn:hover:not(:disabled) {
+            transform: translateY(-3px);
+            filter: brightness(1.12);
+        }
+
+        .ttas-btn:active:not(:disabled) {
+            transform: translateY(1px) scale(0.97);
+        }
+
+        .ttas-btn:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        .ttas-1 { background: linear-gradient(145deg, #ef4444, #b91c1c); color: #fff; border-color: rgba(254, 202, 202, 0.45); }
+        .ttas-2 { background: linear-gradient(145deg, #f97316, #c2410c); color: #fff; border-color: rgba(254, 215, 170, 0.45); }
+        .ttas-3 { background: linear-gradient(145deg, #facc15, #ca8a04); color: #0f172a; border-color: rgba(254, 240, 138, 0.65); }
+        .ttas-4 { background: linear-gradient(145deg, #22c55e, #15803d); color: #fff; border-color: rgba(187, 247, 208, 0.45); }
+        .ttas-5 { background: linear-gradient(145deg, #3b82f6, #1d4ed8); color: #fff; border-color: rgba(191, 219, 254, 0.45); }
+
+        /* 通用互動按鈕 */
+        .action-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.45rem;
+            padding: 0.65rem 1.1rem;
+            border-radius: 0.85rem;
+            font-weight: 700;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: all 0.18s ease;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            box-shadow: 0 6px 14px -4px rgba(0, 0, 0, 0.45);
+        }
+
+        .action-btn:hover:not(:disabled) {
+            transform: translateY(-1px);
+            filter: brightness(1.1);
+        }
+
+        .action-btn:active:not(:disabled) {
+            transform: scale(0.97);
+        }
+
+        /* 彈窗過渡動畫 */
+        .modal-backdrop {
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.22s ease;
+        }
+
+        .modal-backdrop.open {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .modal-box {
+            transform: scale(0.94) translateY(10px);
+            transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1);
+        }
+
+        .modal-backdrop.open .modal-box {
+            transform: scale(1) translateY(0);
+        }
+
+        /* 關卡卡片狀態 */
+        .level-node {
+            transition: all 0.2s ease;
+        }
+        .level-node:hover:not(.locked) {
+            transform: translateY(-2px);
+            border-color: rgba(56, 189, 248, 0.7);
+        }
+
+        /* 自訂捲軸 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.5);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(100, 116, 139, 0.5);
+            border-radius: 9999px;
+        }
+    </style>
+</head>
+<body class="p-2.5 sm:p-4 md:p-5">
+
+    <!-- 頂部浮動通知 Toast -->
+    <div id="toast" class="fixed top-4 left-1/2 -translate-x-1/2 -translate-y-24 opacity-0 transition-all duration-300 z-50 clinical-card px-5 py-2.5 rounded-full border border-sky-400/50 text-sm font-bold text-sky-200 flex items-center gap-2 pointer-events-none">
+        <span id="toast-icon">🩺</span>
+        <span id="toast-text">系統通知</span>
+    </div>
+
+    <!-- =========================================================
+         主應用程式容器
+         ========================================================= -->
+    <div class="max-w-6xl mx-auto flex flex-col gap-3.5">
+
+        <!-- 全域導覽列 -->
+        <header class="clinical-card rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-rose-500 via-red-600 to-orange-500 flex items-center justify-center shadow-lg shadow-red-500/30 shrink-0">
+                    <svg class="w-6 h-6 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-black tracking-tight text-white flex items-center gap-2 flex-wrap">
+                        <span>急診檢傷實戰模擬器</span>
+                        <span class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-sky-500/20 text-sky-300 border border-sky-400/30">台灣衛福部 TTAS 五級檢傷</span>
+                    </h1>
+                    <p class="text-xs text-slate-400">30 關卡 × 20 組病人 ｜ 五大急症・內外兒婦・2 分鐘限時檢傷</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 flex-wrap">
+                <button id="btn-ref-guide" class="action-btn bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs sm:text-sm py-2 px-3">
+                    <span>📋</span> <span>TTAS 速查表</span>
+                </button>
+                <button id="btn-sound" class="action-btn bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs sm:text-sm py-2 px-3" title="切換監視器音效">
+                    <span id="sound-icon">🔊</span> <span class="hidden sm:inline" id="sound-label">音效開</span>
+                </button>
+                <button id="btn-back-map" class="hidden action-btn bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm py-2 px-3">
+                    <span>🗺️</span> <span>關卡地圖</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- =========================================================
+             畫面 A：30 關卡選擇大廳
+             ========================================================= -->
+        <section id="view-lobby" class="flex flex-col gap-4">
+            <!-- 總進度與教學模式開關 -->
+            <div class="clinical-card rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                <div class="space-y-1">
+                    <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                        <span>🏥</span> 急診檢傷站訓練總覽
+                    </h2>
+                    <p class="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                        每關包含 <strong class="text-sky-300">20 位隨機急診病人</strong>（涵蓋 OHCA、Trauma Blue、重大外傷、五大急症與內/外/兒/婦產科 1~5 級）。每位病人限時 <strong class="text-amber-300">2 分鐘</strong> 完成生命徵象監測與檢傷判定，正確即可推進下一位並解鎖下一關！
+                    </p>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-3 shrink-0 w-full md:w-auto justify-between md:justify-end">
+                    <div class="bg-slate-900/90 border border-slate-700/70 rounded-xl px-3.5 py-2 text-center">
+                        <div class="text-[11px] text-slate-400">已通關數</div>
+                        <div class="text-lg font-black font-mono-num text-emerald-400"><span id="lobby-cleared">0</span> / 30</div>
+                    </div>
+
+                    <!-- 講師教學模式開關（可自由跳選任一關卡示範） -->
+                    <label class="flex items-center gap-2.5 bg-slate-900/90 border border-sky-500/30 rounded-xl px-3.5 py-2.5 cursor-pointer select-none">
+                        <input type="checkbox" id="toggle-instructor" class="w-4 h-4 accent-sky-400 rounded cursor-pointer">
+                        <div class="text-xs">
+                            <div class="font-bold text-sky-300">講師示範模式</div>
+                            <div class="text-[10px] text-slate-400">解鎖全部 30 關自由選關</div>
+                        </div>
+                    </label>
+                </div>
+            </div>
+
+            <!-- 30 關卡網格 -->
+            <div class="clinical-card rounded-2xl p-4 sm:p-5">
+                <div class="flex items-center justify-between mb-3.5">
+                    <h3 class="text-sm font-bold text-slate-300 tracking-wide">選擇執勤關卡（共 30 關・總計 600 組病例）</h3>
+                    <button id="btn-reset-progress" class="text-xs text-slate-400 hover:text-rose-400 underline transition">重置通關紀錄</button>
+                </div>
+                <div id="level-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 gap-2.5 sm:gap-3">
+                    <!-- 由 JS 動態生成 30 個關卡卡片 -->
+                </div>
+            </div>
+        </section>
+
+        <!-- =========================================================
+             畫面 B：急診檢傷實戰介面
+             ========================================================= -->
+        <section id="view-game" class="hidden flex flex-col gap-3.5">
+
+            <!-- 頂部狀態列：關卡進度 & 2分鐘倒數計時器 -->
+            <div class="clinical-card rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                <div class="flex items-center justify-between sm:justify-start gap-4">
+                    <div>
+                        <div class="text-[11px] text-slate-400 font-medium">目前關卡</div>
+                        <div class="text-base sm:text-lg font-black text-sky-300">
+                            第 <span id="hud-level" class="font-mono-num">1</span> 關
+                            <span id="hud-level-theme" class="text-xs font-bold text-slate-300 ml-1">綜合檢傷</span>
+                        </div>
+                    </div>
+                    <div class="h-8 w-px bg-slate-700/80"></div>
+                    <div>
+                        <div class="text-[11px] text-slate-400 font-medium">本關病人進度</div>
+                        <div class="text-base sm:text-lg font-black font-mono-num text-white">
+                            <span id="hud-patient-idx" class="text-emerald-400">1</span>
+                            <span class="text-slate-500 text-sm">/ 20</span>
+                        </div>
+                    </div>
+                    <div class="h-8 w-px bg-slate-700/80"></div>
+                    <div>
+                        <div class="text-[11px] text-slate-400 font-medium">首次正確率</div>
+                        <div class="text-base sm:text-lg font-black font-mono-num text-amber-300" id="hud-accuracy">100%</div>
+                    </div>
+                </div>
+
+                <!-- 2 分鐘倒數計時條 -->
+                <div class="flex flex-col gap-1.5 sm:w-64">
+                    <div class="flex items-center justify-between text-xs font-bold">
+                        <span class="text-slate-300 flex items-center gap-1">
+                            <span>⏱️</span> 檢傷倒數（限時 2 分鐘）
+                        </span>
+                        <span id="hud-timer" class="font-mono-num text-lg text-emerald-400">02:00</span>
+                    </div>
+                    <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden border border-slate-700">
+                        <div id="hud-timer-bar" class="h-full w-full bg-gradient-to-r from-emerald-400 to-sky-400 transition-all duration-500 rounded-full"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 主要臨床評估工作區（左右雙欄，手機版上下堆疊） -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
+
+                <!-- 左欄 (7/12)：病人基本資料、主訴、現病史與互動問診 -->
+                <div class="lg:col-span-7 clinical-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4">
+                    <div class="space-y-3.5">
+                        <!-- 科別、到院方式與重大警示標籤 -->
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span id="pt-dept" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-sky-500/20 text-sky-300 border border-sky-400/30">內科</span>
+                                <span id="pt-arrival" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-800 text-slate-300 border border-slate-700">119 救護車</span>
+                                <span id="pt-alert-badge" class="hidden px-2.5 py-1 rounded-lg text-xs font-black bg-red-600/30 text-red-300 border border-red-500/60 animate-pulse">🚨 緊急通報</span>
+                            </div>
+                            <span id="pt-case-id" class="text-xs font-mono-num text-slate-500">#ER-001</span>
+                        </div>
+
+                        <!-- 病人基本資料橫幅 -->
+                        <div class="bg-slate-900/80 border border-slate-700/70 rounded-xl p-3.5 flex items-center gap-3.5">
+                            <div id="pt-avatar" class="w-12 h-12 rounded-xl bg-slate-800 border border-slate-600 flex items-center justify-center text-2xl shrink-0">
+                                🧑
+                            </div>
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-baseline gap-2 flex-wrap">
+                                    <h2 id="pt-name" class="text-lg font-black text-white">王大明</h2>
+                                    <span id="pt-demo" class="text-sm font-bold text-sky-300">65 歲・男性</span>
+                                </div>
+                                <p id="pt-appearance" class="text-xs sm:text-sm text-slate-300 mt-0.5 leading-snug">
+                                    外觀評估中...
+                                </p>
+                            </div>
+                        </div>
+
+                        <!-- 主訴與病史 -->
+                        <div class="space-y-2.5">
+                            <div class="bg-slate-900/60 border-l-4 border-sky-400 rounded-r-xl p-3.5">
+                                <div class="text-[11px] font-bold text-sky-400 uppercase tracking-wider mb-1">主訴 (Chief Complaint)</div>
+                                <div id="pt-cc" class="text-base sm:text-lg font-bold text-white leading-snug">
+                                    載入中...
+                                </div>
+                            </div>
+
+                            <div class="bg-slate-900/40 border border-slate-800 rounded-xl p-3.5">
+                                <div class="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1">現病史與現場觀察 (HPI & Observation)</div>
+                                <p id="pt-hpi" class="text-sm text-slate-200 leading-relaxed">
+                                    載入中...
+                                </p>
+                            </div>
+                        </div>
+
+                        <!-- 意識狀態 (GCS)、疼痛指數 (NRS) 與過去病史（點擊按鈕評估） -->
+                        <div id="extra-assessment-box" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div class="bg-indigo-950/50 border border-indigo-500/35 rounded-xl p-3">
+                                <div class="text-[11px] font-bold text-indigo-300 mb-0.5">意識狀態 (GCS)</div>
+                                <div id="pt-gcs" class="text-base font-black font-mono-num text-white">E4V5M6 (15分)</div>
+                            </div>
+                            <div class="bg-amber-950/40 border border-amber-500/35 rounded-xl p-3">
+                                <div class="text-[11px] font-bold text-amber-300 mb-0.5">疼痛指數 (NRS 0-10)</div>
+                                <div id="pt-pain" class="text-base font-black text-white">0 分 (無痛)</div>
+                            </div>
+                            <div class="sm:col-span-2 bg-slate-900/75 border border-slate-700/70 rounded-xl p-3">
+                                <div class="text-[11px] font-bold text-slate-400 mb-0.5">補充病史 / 危險因子 / 機轉</div>
+                                <div id="pt-history" class="text-xs sm:text-sm text-slate-200">無特殊病史</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 臨床評估操作鈕 -->
+                    <div class="flex flex-wrap gap-2.5 pt-2 border-t border-slate-800">
+                        <button id="btn-measure-vitals" class="action-btn flex-1 min-w-[165px] bg-gradient-to-r from-emerald-600 to-teal-600 text-white">
+                            <span>📟</span>
+                            <span id="btn-measure-text">監測生命徵象 (TPR/BP/SpO2)</span>
+                        </button>
+                        <button id="btn-assess-extra" class="action-btn flex-1 min-w-[165px] bg-gradient-to-r from-indigo-600 to-blue-600 text-white">
+                            <span>🧠</span>
+                            <span id="btn-extra-text">評估 GCS / 疼痛 / 病史</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 右欄 (5/12)：急診床邊生理監視器 -->
+                <div class="lg:col-span-5 monitor-screen rounded-2xl p-4 flex flex-col justify-between gap-3">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+                        <div class="flex items-center gap-2">
+                            <span id="monitor-led" class="w-2.5 h-2.5 rounded-full bg-slate-600"></span>
+                            <span class="text-xs font-mono-num font-bold text-slate-400 tracking-wider">ER TRIAGE MONITOR</span>
+                        </div>
+                        <span id="monitor-status" class="text-[11px] font-mono-num text-amber-400">STANDBY - 請點擊監測</span>
+                    </div>
+
+                    <!-- 模擬心電圖 ECG 波形區 -->
+                    <div class="h-14 bg-slate-950/90 rounded-lg border border-slate-800/80 px-2 flex items-center overflow-hidden relative">
+                        <span class="absolute top-1 left-2 text-[10px] font-mono-num text-emerald-500/80">LEAD II</span>
+                        <svg id="ecg-svg" class="w-full h-11" viewBox="0 0 360 50" preserveAspectRatio="none">
+                            <!-- 待機水平線 -->
+                            <path id="ecg-wave" d="M 0 25 L 360 25" fill="none" stroke="#1e293b" stroke-width="2" />
+                        </svg>
+                    </div>
+
+                    <!-- 五大生命徵象數值面板 -->
+                    <div class="grid grid-cols-2 gap-2.5 flex-1">
+                        <!-- 脈搏 HR -->
+                        <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 flex flex-col justify-between">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[11px] font-bold text-emerald-400">HR 脈搏</span>
+                                <span class="text-[10px] font-mono-num text-slate-500">bpm</span>
+                            </div>
+                            <div id="val-hr" class="text-2xl sm:text-3xl font-black font-mono-num text-emerald-400 tracking-tight">--</div>
+                        </div>
+
+                        <!-- 血氧濃度 SpO2 -->
+                        <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 flex flex-col justify-between">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[11px] font-bold text-cyan-400">SpO2 血氧</span>
+                                <span class="text-[10px] font-mono-num text-slate-500">%</span>
+                            </div>
+                            <div id="val-spo2" class="text-2xl sm:text-3xl font-black font-mono-num text-cyan-400 tracking-tight">--</div>
+                        </div>
+
+                        <!-- 血壓 BP (跨兩欄顯示更清晰) -->
+                        <div class="col-span-2 bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 flex items-center justify-between">
+                            <div>
+                                <div class="text-[11px] font-bold text-rose-400">NIBP 血壓 (mmHg)</div>
+                                <div id="val-bp" class="text-2xl sm:text-3xl font-black font-mono-num text-rose-400 tracking-tight mt-0.5">--- / ---</div>
+                            </div>
+                            <div class="text-right">
+                                <div class="text-[10px] font-mono-num text-slate-500">MAP</div>
+                                <div id="val-map" class="text-base font-bold font-mono-num text-rose-300/80">(--)</div>
+                            </div>
+                        </div>
+
+                        <!-- 呼吸 RR -->
+                        <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 flex flex-col justify-between">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[11px] font-bold text-amber-400">RR 呼吸</span>
+                                <span class="text-[10px] font-mono-num text-slate-500">/min</span>
+                            </div>
+                            <div id="val-rr" class="text-2xl sm:text-3xl font-black font-mono-num text-amber-400 tracking-tight">--</div>
+                        </div>
+
+                        <!-- 體溫 BT -->
+                        <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 flex flex-col justify-between">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[11px] font-bold text-purple-400">BT 體溫</span>
+                                <span class="text-[10px] font-mono-num text-slate-500">°C</span>
+                            </div>
+                            <div id="val-bt" class="text-2xl sm:text-3xl font-black font-mono-num text-purple-300 tracking-tight">--.-</div>
+                        </div>
+                    </div>
+
+                    <div id="monitor-note" class="text-[11px] text-slate-400 text-center font-medium">
+                        💡 提示：請先監測生命徵象並結合病人主訴進行五級判定
+                    </div>
+                </div>
+            </div>
+
+            <!-- 底部：台灣 TTAS 五級檢傷判定按鈕區 -->
+            <div class="clinical-card rounded-2xl p-3.5 sm:p-4">
+                <div class="flex items-center justify-between mb-2.5">
+                    <span class="text-xs sm:text-sm font-bold text-slate-200">請選擇台灣急診五級檢傷分類（TTAS）：</span>
+                    <span class="text-[11px] text-slate-400 hidden sm:inline">鍵盤快捷鍵 1 ~ 5 亦可作答</span>
+                </div>
+                <div class="grid grid-cols-5 gap-2 sm:gap-3" id="ttas-btn-group">
+                    <button class="ttas-btn ttas-1" data-level="1">
+                        <span class="text-lg sm:text-2xl font-black leading-none">第一級</span>
+                        <span class="text-[11px] sm:text-xs font-bold mt-1">復甦急救</span>
+                        <span class="text-[10px] opacity-90 hidden sm:inline">立即診治</span>
+                    </button>
+                    <button class="ttas-btn ttas-2" data-level="2">
+                        <span class="text-lg sm:text-2xl font-black leading-none">第二級</span>
+                        <span class="text-[11px] sm:text-xs font-bold mt-1">危急</span>
+                        <span class="text-[10px] opacity-90 hidden sm:inline">10 分鐘</span>
+                    </button>
+                    <button class="ttas-btn ttas-3" data-level="3">
+                        <span class="text-lg sm:text-2xl font-black leading-none">第三級</span>
+                        <span class="text-[11px] sm:text-xs font-bold mt-1">緊急</span>
+                        <span class="text-[10px] opacity-85 hidden sm:inline">30 分鐘</span>
+                    </button>
+                    <button class="ttas-btn ttas-4" data-level="4">
+                        <span class="text-lg sm:text-2xl font-black leading-none">第四級</span>
+                        <span class="text-[11px] sm:text-xs font-bold mt-1">次緊急</span>
+                        <span class="text-[10px] opacity-90 hidden sm:inline">60 分鐘</span>
+                    </button>
+                    <button class="ttas-btn ttas-5" data-level="5">
+                        <span class="text-lg sm:text-2xl font-black leading-none">第五級</span>
+                        <span class="text-[11px] sm:text-xs font-bold mt-1">非緊急</span>
+                        <span class="text-[10px] opacity-90 hidden sm:inline">120 分鐘</span>
+                    </button>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <!-- =========================================================
+         彈窗 1：作答回饋與 TTAS 臨床教學解析
+         ========================================================= -->
+    <div id="feedback-modal" class="modal-backdrop fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+        <div class="modal-box clinical-card w-full max-w-lg rounded-3xl p-5 sm:p-6 border border-slate-600/60 max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center gap-3 mb-4">
+                <div id="fb-icon-box" class="w-12 h-12 rounded-2xl flex items-center justify-center text-2xl shrink-0">
+                    ✅
+                </div>
+                <div>
+                    <h3 id="fb-title" class="text-xl font-black text-white">檢傷判定正確！</h3>
+                    <p id="fb-subtitle" class="text-xs sm:text-sm text-slate-300">符合衛福部 TTAS 檢傷指引</p>
+                </div>
+            </div>
+
+            <!-- 級數對比與五大急症啟動提示 -->
+            <div id="fb-badge-row" class="flex flex-wrap items-center gap-2 mb-4"></div>
+
+            <!-- 詳細臨床解析 -->
+            <div class="bg-slate-900/90 border border-slate-700/80 rounded-2xl p-4 space-y-2.5 mb-5">
+                <div class="text-xs font-bold text-sky-400 uppercase tracking-wider">📚 台灣 TTAS 檢傷判定解析</div>
+                <p id="fb-rationale" class="text-sm text-slate-200 leading-relaxed"></p>
+                <div id="fb-protocol-box" class="hidden pt-2 border-t border-slate-800 text-xs text-amber-300 font-bold"></div>
+            </div>
+
+            <!-- 動作按鈕 -->
+            <div class="flex gap-2.5" id="fb-actions">
+                <!-- 由 JS 動態放入「下一位病人」或「重新判定」 -->
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         彈窗 2：單關卡完成結算（完成 20 組病人）
+         ========================================================= -->
+    <div id="level-clear-modal" class="modal-backdrop fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="modal-box clinical-card w-full max-w-md rounded-3xl p-6 text-center border border-emerald-400/40">
+            <div class="w-16 h-16 mx-auto mb-3 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center text-3xl shadow-lg shadow-emerald-500/30">
+                🏆
+            </div>
+            <h2 class="text-2xl font-black text-white mb-1">第 <span id="clear-level-num">1</span> 關值班完成！</h2>
+            <p class="text-sm text-emerald-300 mb-5">已順利完成本關 20 位急診病人檢傷分類</p>
+
+            <div class="grid grid-cols-2 gap-3 mb-6">
+                <div class="bg-slate-900/80 rounded-2xl p-3 border border-slate-700/60">
+                    <div class="text-xs text-slate-400">首次判定正確率</div>
+                    <div id="clear-accuracy" class="text-2xl font-black font-mono-num text-amber-300">95%</div>
+                </div>
+                <div class="bg-slate-900/80 rounded-2xl p-3 border border-slate-700/60">
+                    <div class="text-xs text-slate-400">平均檢傷耗時</div>
+                    <div id="clear-avg-time" class="text-2xl font-black font-mono-num text-sky-300">24s</div>
+                </div>
+            </div>
+
+            <div class="flex gap-2.5">
+                <button id="btn-clear-map" class="action-btn flex-1 bg-slate-700 text-white">返回關卡地圖</button>
+                <button id="btn-clear-next" class="action-btn flex-[1.4] bg-gradient-to-r from-emerald-500 to-teal-600 text-white">進入下一關 →</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- =========================================================
+         彈窗 3：台灣衛福部 TTAS 五級檢傷速查表
+         ========================================================= -->
+    <div id="ref-modal" class="modal-backdrop fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+        <div class="modal-box clinical-card w-full max-w-2xl rounded-3xl p-5 sm:p-6 border border-sky-400/35 max-h-[88vh] flex flex-col">
+            <div class="flex items-center justify-between mb-3.5 shrink-0">
+                <h3 class="text-lg font-black text-sky-300 flex items-center gap-2">
+                    <span>📋</span> 台灣急診五級檢傷分類標準 (TTAS) 速查表
+                </h3>
+                <button id="btn-ref-close" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center">✕</button>
+            </div>
+
+            <div class="overflow-y-auto space-y-2.5 pr-1 text-xs sm:text-sm">
+                <div class="p-3 rounded-xl bg-red-950/50 border border-red-500/40">
+                    <div class="font-black text-red-400 mb-1">第一級｜復甦急救（紅・立即診治）</div>
+                    <p class="text-slate-200 leading-relaxed">立即威脅生命。包含：<strong>OHCA</strong>、呼吸停止/極度窘迫 (SpO2 &lt; 90%)、休克 (SBP &lt; 70 或嚴重低血壓伴灌流不足)、<strong>GCS 3–8</strong>、重積性癲癇、<strong>Trauma Blue</strong>（重大創傷伴休克/昏迷/胸腹穿刺傷）、嚴重低體溫 (&lt;32°C)。</p>
+                </div>
+                <div class="p-3 rounded-xl bg-orange-950/50 border border-orange-500/40">
+                    <div class="font-black text-orange-400 mb-1">第二級｜危急（橘・10 分鐘內）</div>
+                    <p class="text-slate-200 leading-relaxed">潛在威脅生命或器官。包含：<strong>急性冠心症/心肌梗塞 (ACS)</strong>、<strong>急性腦中風 (&lt;4.5hr FAST+)</strong>、<strong>嚴重敗血症</strong>、血流動力學邊緣 (SBP &lt; 90 或 HR &gt; 130)、中度呼吸窘迫 (SpO2 90–91%)、<strong>GCS 9–13</strong>、中樞性嚴重疼痛 (NRS 8–10)、<strong>小於 3 個月嬰兒發燒 (&gt;38°C)</strong>、重度子癇前症/疑似子宮外孕內出血、高能量外傷暫穩。</p>
+                </div>
+                <div class="p-3 rounded-xl bg-yellow-950/40 border border-yellow-500/40">
+                    <div class="font-black text-yellow-300 mb-1">第三級｜緊急（黃・30 分鐘內）</div>
+                    <p class="text-slate-200 leading-relaxed">病情可能惡化，需多項急診資源。包含：輕度呼吸困難 (SpO2 92–94%)、高燒 (&gt;38.5°C 伴不適或 SIRS 但血壓穩)、中樞性中度疼痛 (NRS 4–7) 或周邊性劇痛 (NRS 8–10 如骨折)、需縫合之明顯撕裂傷、急性尿滯留、輕中度脫水、早期懷孕少量出血但生命徵象穩。</p>
+                </div>
+                <div class="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/40">
+                    <div class="font-black text-emerald-400 mb-1">第四級｜次緊急（綠・60 分鐘內）</div>
+                    <p class="text-slate-200 leading-relaxed">生命徵象穩定之輕微急性症狀。包含：中樞性輕度疼痛 (NRS &lt; 4) 或周邊性中度疼痛 (NRS 4–7)、單純扭傷、淺層小切割傷無活動性出血、輕微發燒 (&lt;38.5°C 精神活動力佳)、單純泌尿道感染無發燒腰痛、一般感冒、單純蕁麻疹無呼吸困難。</p>
+                </div>
+                <div class="p-3 rounded-xl bg-blue-950/40 border border-blue-500/40">
+                    <div class="font-black text-blue-400 mb-1">第五級｜非緊急（藍・120 分鐘內）</div>
+                    <p class="text-slate-200 leading-relaxed">慢性或非急迫問題，生命徵象完全正常且無急性疼痛 (NRS 0–3 周邊性)。包含：單純開立慢性病藥、換藥、拆線、開立診斷書、表淺輕微擦傷、蚊蟲叮咬、無症狀例行驗孕。</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        /* =====================================================================
+           台灣急診五級檢傷 (TTAS) 教學模擬遊戲 — 核心引擎與臨床題庫
+           ===================================================================== */
+
+        // =========================================
+        // 1. Web Audio API 醫療監視器與回饋音效
+        // =========================================
+        const AudioFX = (() => {
+            let ctx = null;
+            let enabled = true;
+
+            function getCtx() {
+                if (!enabled) return null;
+                try {
+                    if (!ctx) {
+                        const AC = window.AudioContext || window.webkitAudioContext;
+                        if (AC) ctx = new AC();
+                    }
+                    if (ctx && ctx.state === 'suspended') ctx.resume();
+                    return ctx;
+                } catch (e) {
+                    return null;
+                }
+            }
+
+            // 生理監視器量測逼逼聲
+            function playMonitorBeep(isCritical = false) {
+                const c = getCtx();
+                if (!c) return;
+                const now = c.currentTime;
+                const freqs = isCritical ? [880, 660, 880] : [784, 1046.5];
+                freqs.forEach((f, i) => {
+                    const osc = c.createOscillator();
+                    const g = c.createGain();
+                    osc.type = 'sine';
+                    const t = now + i * 0.1;
+                    osc.frequency.setValueAtTime(f, t);
+                    g.gain.setValueAtTime(0.11, t);
+                    g.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
+                    osc.connect(g);
+                    g.connect(c.destination);
+                    osc.start(t);
+                    osc.stop(t + 0.09);
+                });
+            }
+
+            // 答對清脆和弦
+            function playCorrect() {
+                const c = getCtx();
+                if (!c) return;
+                const now = c.currentTime;
+                [523.25, 659.25, 783.99].forEach((f, i) => {
+                    const osc = c.createOscillator();
+                    const g = c.createGain();
+                    osc.type = 'triangle';
+                    const t = now + i * 0.07;
+                    osc.frequency.setValueAtTime(f, t);
+                    g.gain.setValueAtTime(0.14, t);
+                    g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+                    osc.connect(g);
+                    g.connect(c.destination);
+                    osc.start(t);
+                    osc.stop(t + 0.27);
+                });
+            }
+
+            // 答錯低沉提示
+            function playWrong() {
+                const c = getCtx();
+                if (!c) return;
+                const now = c.currentTime;
+                [220, 175].forEach((f, i) => {
+                    const osc = c.createOscillator();
+                    const g = c.createGain();
+                    osc.type = 'sawtooth';
+                    const t = now + i * 0.13;
+                    osc.frequency.setValueAtTime(f, t);
+                    g.gain.setValueAtTime(0.08, t);
+                    g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+                    osc.connect(g);
+                    g.connect(c.destination);
+                    osc.start(t);
+                    osc.stop(t + 0.16);
+                });
+            }
+
+            // 最後 10 秒倒數警示音
+            function playTick() {
+                const c = getCtx();
+                if (!c) return;
+                const now = c.currentTime;
+                const osc = c.createOscillator();
+                const g = c.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(980, now);
+                g.gain.setValueAtTime(0.06, now);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+                osc.connect(g);
+                g.connect(c.destination);
+                osc.start(now);
+                osc.stop(now + 0.06);
+            }
+
+            return {
+                playMonitorBeep,
+                playCorrect,
+                playWrong,
+                playTick,
+                toggle() {
+                    enabled = !enabled;
+                    return enabled;
+                }
+            };
+        })();
+
+        // =========================================
+        // 2. 隨機數與病人資料輔助產生器
+        // =========================================
+        const randInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+        const randFloat = (min, max, dec = 1) => Number((Math.random() * (max - min) + min).toFixed(dec));
+        const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+        const SURNAMES = ['陳', '林', '黃', '張', '李', '王', '吳', '劉', '蔡', '楊', '許', '鄭', '謝', '郭', '洪', '曾', '邱', '廖', '賴', '周'];
+        const MALE_NAMES = ['志明', '冠宇', '家豪', '俊傑', '建宏', '柏翰', '文雄', '明輝', '承恩', '子軒', '宗翰', '國榮'];
+        const FEMALE_NAMES = ['淑芬', '怡君', '雅婷', '美玲', '詩涵', '欣怡', '宜蓁', '慧如', '靜宜', '語彤', '佩珊', '秀蘭'];
+        const BABY_NAMES = ['小寶', '樂樂', '宥宥', '晴晴', '安安', '豆豆', '米米', '恩恩'];
+
+        const TTAS_META = {
+            1: { name: '第一級・復甦急救', short: '第一級', wait: '立即診治', color: 'bg-red-600 text-white border-red-400' },
+            2: { name: '第二級・危急', short: '第二級', wait: '10 分鐘內', color: 'bg-orange-500 text-white border-orange-300' },
+            3: { name: '第三級・緊急', short: '第三級', wait: '30 分鐘內', color: 'bg-yellow-400 text-slate-950 border-yellow-200' },
+            4: { name: '第四級・次緊急', short: '第四級', wait: '60 分鐘內', color: 'bg-emerald-500 text-white border-emerald-300' },
+            5: { name: '第五級・非緊急', short: '第五級', wait: '120 分鐘內', color: 'bg-blue-500 text-white border-blue-300' }
+        };
+
+        // 30 關卡主題編排（循序漸進，每關仍保留 1~5 級與各科隨機變化）
+        const LEVEL_THEMES = [
+            '急診檢傷入門', '五大急症初探', '呼吸與循環評估', '外傷機轉辨識', '內科急症鑑別',
+            '兒科生命徵象', '婦產科急症特訓', '胸痛與 ACS 警覺', '腦中風黃金時間', '敗血症紅旗徵象',
+            'Trauma Blue 實戰', 'OHCA 與休克處置', '疼痛指數調節', '高齡多重共病', '夜間急診高峰',
+            '連假爆量檢傷', '兒科發燒陷阱', '急腹症鑑別診斷', '創傷與出血評估', '過敏與呼吸道危機',
+            '孕產婦高風險', '神經學意識評估', '心血管急症特訓', '代謝與內分泌急症', '複合外傷挑戰',
+            '資深檢傷模擬 I', '資深檢傷模擬 II', '大量傷患快篩', '全科綜合大考驗', '急診檢傷大師戰'
+        ];
+
+        // =========================================
+        // 3. 台灣 TTAS 臨床病例原型庫 (42 組深度臨床情境)
+        //    每次抽題皆會動態隨機生成生命徵象、年齡與姓名
+        // =========================================
+        const CASE_TEMPLATES = [
+            // ---------- 第一級 (復甦急救 / 紅) ----------
+            {
+                id: 'L1_OHCA', level: 1, dept: '內科', majorEmergency: 'OHCA（到院前心肺停止）',
+                alertTag: '🚨 119 通報 OHCA', arrival: '119 救護車 (CPR 進行中)',
+                gender: 'any', ageRange: [52, 84], avatar: '🚑',
+                cc: '家中突發倒地無意識、無呼吸脈搏，119 持續 CPR 送入',
+                appearance: '面色發紺、全身癱軟無反應，救護員正進行高品質胸外按壓與 BVM 給氧。',
+                hpi: '家屬目擊病人 12 分鐘前在客廳突然倒地，叫喚無反應，119 到場檢視無脈搏，AED 建議電擊 1 次後持續 CPR 送抵急診。',
+                vitals: () => ({ bt: randFloat(35.0, 36.1), hr: 0, rr: 0, sbp: 0, dbp: 0, spo2: 0, ecg: 'flatline' }),
+                gcs: 'E1V1M1 (3分・深昏迷)', pain: '無法評估 (昏迷)',
+                history: '高血壓、冠心病病史，未規律服藥。',
+                rationale: '病人處於到院前心肺功能停止 (OHCA) 狀態，無呼吸、無脈搏、GCS 3 分，屬立即威脅生命狀況，依台灣 TTAS 標準必須直接判為【第一級・復甦急救】。',
+                protocol: '⚡ 立即啟動急救室 (Resuscitation Bay) 與 Code Blue 團隊，持續 ACLS 復甦！'
+            },
+            {
+                id: 'L1_TRAUMA_BLUE_FALL', level: 1, dept: '外傷', majorEmergency: 'Trauma Blue（重大創傷）',
+                alertTag: '🚨 Trauma Blue 啟動', arrival: '119 救護車 (頸圈長背板固定)',
+                gender: 'M', ageRange: [24, 58], avatar: '🤕',
+                cc: '工地高處墜落約 4 層樓高，意識昏迷、多處鈍傷',
+                appearance: '額頭大片撕裂傷滲血、皮膚濕冷蒼白，對痛刺激僅微弱退縮。',
+                hpi: '建築工人自約 12 公尺高鷹架墜落，現場已意識不清，右胸壁有瘀傷且呼吸淺快，腹部明顯膨隆僵硬。',
+                vitals: () => { const sbp = randInt(62, 76); return { bt: randFloat(35.3, 36.2), hr: randInt(132, 152), rr: randInt(28, 36), sbp, dbp: randInt(34, 46), spo2: randInt(82, 88), ecg: 'tachy' }; },
+                gcs: 'E1V2M3 (6分・重度昏迷)', pain: '無法評估 (意識昏迷)',
+                history: '高能量墜落機轉 (>6公尺)，高度懷疑顱內出血合併腹腔內出血休克。',
+                rationale: '高能量重大外傷合併低血壓休克 (SBP < 80 mmHg)、低血氧 (SpO2 < 90%) 與重度意識昏迷 (GCS ≤ 8)，完全符合【第一級・復甦急救】及 Trauma Blue 啟動條件。',
+                protocol: '⚡ 立即啟動 Trauma Blue 創傷小組，執行 ATLS (ABCDE)、保護呼吸道並準備大量輸血！'
+            },
+            {
+                id: 'L1_TRAUMA_PENETRATING', level: 1, dept: '外傷', majorEmergency: 'Trauma Blue（重大創傷）',
+                alertTag: '🚨 軀幹穿刺傷休克', arrival: '119 救護車',
+                gender: 'M', ageRange: [20, 48], avatar: '🩸',
+                cc: '左前胸遭利刃刺傷，活動性出血、極度呼吸困難',
+                appearance: '焦躁不安、冷汗直流、嘴唇發紺，左胸敷料已被鮮血浸透。',
+                hpi: '與人發生衝突遭水果刀刺傷左胸第 4 肋間，救護車上血壓持續下降，聽診左側呼吸音明顯減弱。',
+                vitals: () => { const sbp = randInt(64, 78); return { bt: randFloat(35.5, 36.4), hr: randInt(130, 148), rr: randInt(30, 38), sbp, dbp: randInt(36, 48), spo2: randInt(80, 88), ecg: 'tachy' }; },
+                gcs: 'E3V4M5 (12分・躁動嗜睡)', pain: 'NRS 9 分 (劇烈胸痛)',
+                history: '胸部穿刺傷，高度懷疑張力性氣血胸或心包膜填塞。',
+                rationale: '軀幹穿刺傷併發嚴重呼吸窘迫 (SpO2 < 90%) 與出血性休克 (SBP < 80, HR > 130)，屬立即致命傷勢，依 TTAS 為【第一級・復甦急救】。',
+                protocol: '⚡ 啟動 Trauma Blue！立即送入急救室準備針刺減壓／胸管置放與緊急手術評估。'
+            },
+            {
+                id: 'L1_SEPTIC_SHOCK', level: 1, dept: '內科', majorEmergency: '敗血性休克 (Septic Shock)',
+                alertTag: '🚨 疑似敗血性休克', arrival: '119 救護車 (養護機構送入)',
+                gender: 'any', ageRange: [72, 90], avatar: '👵',
+                cc: '機構通報意識叫不醒、發高燒且血壓量測極低',
+                appearance: '四肢末梢冰冷出現大理石斑紋，呼吸費力急促，對呼叫無反應。',
+                hpi: '長期臥床留置導尿管，近兩日尿液混濁惡臭，今晨出現畏寒發燒後意識急轉直下，血壓掉至休克範圍。',
+                vitals: () => { const sbp = randInt(58, 72); return { bt: randFloat(39.2, 40.3), hr: randInt(128, 146), rr: randInt(28, 36), sbp, dbp: randInt(32, 42), spo2: randInt(84, 89), ecg: 'tachy' }; },
+                gcs: 'E2V2M4 (8分・昏迷)', pain: '無法評估',
+                history: '糖尿病、陳舊性腦中風、長期導尿管留置。',
+                rationale: '病人呈現嚴重敗血性休克（SBP < 70–75 mmHg、末梢灌流不良）、低血氧 (SpO2 < 90%) 且 GCS ≤ 8，有立即休克死亡風險，依 TTAS 為【第一級・復甦急救】。',
+                protocol: '⚡ 立即送入急救室！執行 Sepsis 1-Hour Bundle（抽血培養、廣效抗生素、大量輸液與升壓劑）。'
+            },
+            {
+                id: 'L1_RESP_FAILURE', level: 1, dept: '內科', majorEmergency: '急性呼吸衰竭',
+                alertTag: '🚨 極度呼吸窘迫', arrival: '119 救護車 (Non-rebreathing Mask)',
+                gender: 'M', ageRange: [65, 82], avatar: '😮‍💨',
+                cc: '極度喘不過氣、嘴唇發紫、無法說出完整字句',
+                appearance: '端坐呼吸、使用頸部呼吸輔助肌、明顯肋間凹陷，眼神渙散冒冷汗。',
+                hpi: '重度 COPD 病史，近三天咳嗽痰多未就醫，今晚突然極度呼吸困難，119 給予高濃度氧氣後血氧仍低於 86%。',
+                vitals: () => ({ bt: randFloat(37.2, 38.4), hr: randInt(125, 142), rr: randInt(34, 42), sbp: randInt(155, 185), dbp: randInt(88, 104), spo2: randInt(78, 86), ecg: 'tachy' }),
+                gcs: 'E3V2M5 (10分・二氧化碳滯留嗜睡)', pain: 'NRS 3 分 (胸悶)',
+                history: '重度慢性阻塞性肺病 (COPD)、曾插管過兩次。',
+                rationale: '嚴重呼吸窘迫併低血氧 (SpO2 < 90%)、呼吸過速 (RR > 35) 及發紺，隨時可能呼吸停止，依 TTAS 呼吸窘迫重度指標為【第一級・復甦急救】。',
+                protocol: '⚡ 立即進急救室！準備氣管內管插管或緊急 BiPAP 呼吸器支持與氣管擴張劑治療。'
+            },
+            {
+                id: 'L1_ICH_COMA', level: 1, dept: '內科', majorEmergency: '急性腦中風（大範圍腦出血）',
+                alertTag: '🚨 突發昏迷・瞳孔異常', arrival: '119 救護車',
+                gender: 'any', ageRange: [55, 79], avatar: '🧠',
+                cc: '如廁時突發劇烈頭痛後倒地昏迷、嘔吐',
+                appearance: '鼾聲呼吸、右側瞳孔放大對光無反應，左側肢體呈現去大腦僵直姿勢。',
+                hpi: '有長期高血壓未服藥，約 25 分鐘前大喊頭痛後隨即失去意識並噴射狀嘔吐。',
+                vitals: () => ({ bt: randFloat(36.4, 37.3), hr: randInt(52, 64), rr: randInt(8, 12), sbp: randInt(208, 236), dbp: randInt(112, 128), spo2: randInt(86, 91), ecg: 'brady' }),
+                gcs: 'E1V1M3 (5分・重度昏迷)', pain: '無法評估',
+                history: '長期高血壓未控制，出現庫欣氏三徵 (Cushing triad) 顱內壓劇升徵象。',
+                rationale: '突發意識重度昏迷 (GCS 5 ≤ 8)、呼吸抑制合併嚴重高血壓與瞳孔不等大，高度懷疑大範圍腦出血伴腦幹壓迫，依 TTAS 為【第一級・復甦急救】。',
+                protocol: '⚡ 立即保護呼吸道 (插管)、降顱內壓、啟動腦中風/神經外科緊急電腦斷層！'
+            },
+            {
+                id: 'L1_PED_AIRWAY', level: 1, dept: '兒科', majorEmergency: '兒科嚴重呼吸窘迫',
+                alertTag: '🚨 兒科呼吸道危機', arrival: '家屬衝入抱入',
+                gender: 'any', ageRange: [1, 3], isPed: true, avatar: '👶',
+                cc: '幼兒吃果凍疑似嗆到，臉色發黑、呼吸微弱、叫不醒',
+                appearance: '全身發紺、張口無聲、胸骨上凹陷明顯，四肢軟弱無力。',
+                hpi: '家屬表示 5 分鐘前吃小果凍時突然劇烈咳嗽後就發不出聲音，自行拍背未吐出，到院時已意識模糊。',
+                vitals: () => ({ bt: randFloat(36.3, 37.1), hr: randInt(58, 78), rr: randInt(8, 14), sbp: randInt(60, 72), dbp: randInt(32, 42), spo2: randInt(72, 84), ecg: 'brady' }),
+                gcs: 'E1V1M3 (5分・對痛微弱反應)', pain: '無法評估',
+                history: '異物呼吸道阻塞 (FBAO)，幼兒已出現缺氧性心搏過緩 (Pediatric HR < 80 為危急休克前兆)。',
+                rationale: '幼兒急性呼吸道阻塞伴發紺、嚴重低血氧 (SpO2 < 85%) 及缺氧性心搏過緩，屬立即危及生命之【第一級・復甦急救】。',
+                protocol: '⚡ 立即送入急救室！執行哈姆立克法／喉頭鏡異物夾除與兒科高級救命術 (PALS)！'
+            },
+            {
+                id: 'L1_OB_PPH', level: 1, dept: '婦產科', majorEmergency: '產後大出血休克',
+                alertTag: '🚨 產科大量出血休克', arrival: '119 救護車 (外院診所轉送)',
+                gender: 'F', ageRange: [26, 38], avatar: '🤰',
+                cc: '自然產後 2 小時大量陰道出血不止、意識模糊',
+                appearance: '面色慘白、四肢冰冷、床單浸透大量鮮紅血塊，眼神呆滯。',
+                hpi: '於婦產科診所剛完成生產，疑似子宮收縮不良導致大出血（估計失血 > 1500ml），緊急轉送醫學中心。',
+                vitals: () => { const sbp = randInt(62, 74); return { bt: randFloat(35.4, 36.2), hr: randInt(134, 152), rr: randInt(28, 34), sbp, dbp: randInt(36, 46), spo2: randInt(88, 92), ecg: 'tachy' }; },
+                gcs: 'E2V3M4 (9分・嗜睡混亂)', pain: 'NRS 6 分 (下腹痛)',
+                history: 'G2P2 剛自然產，失血性休克 Class III–IV。',
+                rationale: '產後大量活動性出血伴隨嚴重失血性休克 (SBP < 75 mmHg、HR > 130、意識改變)，屬立即致命急症，依 TTAS 判定為【第一級・復甦急救】。',
+                protocol: '⚡ 立即進入急救室！建立雙條大口徑靜脈、啟動大量輸血 (MTP)、子宮按摩與緊急會診婦產科！'
+            },
+            {
+                id: 'L1_STATUS_EPI', level: 1, dept: '內科', majorEmergency: '重積性癲癇',
+                alertTag: '🚨 持續抽搐中', arrival: '119 救護車',
+                gender: 'any', ageRange: [22, 55], avatar: '⚡',
+                cc: '全身強直陣攣抽搐持續超過 10 分鐘仍未停止',
+                appearance: '雙眼上吊、牙關緊閉、口吐白沫、四肢劇烈抽動，嘴唇微發紺。',
+                hpi: '有癲癇病史，近日自行停藥。在捷運站突然倒地抽搐，救護車送醫途中持續未停歇。',
+                vitals: () => ({ bt: randFloat(37.6, 38.6), hr: randInt(130, 148), rr: randInt(26, 34), sbp: randInt(148, 172), dbp: randInt(88, 102), spo2: randInt(84, 89), ecg: 'tachy' }),
+                gcs: 'E1V1M2 (持續抽搐中)', pain: '無法評估',
+                history: '癲癇病史，未規則服藥。',
+                rationale: '正在持續發作之全身性癲癇（重積性癲癇 Status Epilepticus）伴隨缺氧風險，依台灣 TTAS 明確規範屬【第一級・復甦急救】。',
+                protocol: '⚡ 立即送入急救室保護呼吸道、給予高濃度氧氣並靜脈注射抗癲癇藥物 (如 Lorazepam/Midazolam)！'
+            },
+
+            // ---------- 第二級 (危急 / 橘) ----------
+            {
+                id: 'L2_ACS_STEMI', level: 2, dept: '內科', majorEmergency: '急性心肌梗塞 / ACS',
+                alertTag: '⚠️ 典型心因性胸痛', arrival: '家屬攙扶輪椅推入',
+                gender: 'M', ageRange: [48, 76], avatar: '💔',
+                cc: '胸口如大石壓迫劇痛 40 分鐘，冒冷汗、痛感延伸至左肩與下巴',
+                appearance: '眉頭緊鎖、手按胸口 (Levine sign)、額頭冷汗淋漓、面色蒼白。',
+                hpi: '晚餐後看電視突然胸悶劇痛，含了 2 顆舌下硝化甘油仍無法緩解，伴隨噁心想吐。',
+                vitals: () => ({ bt: randFloat(36.2, 36.9), hr: randInt(98, 118), rr: randInt(22, 26), sbp: randInt(96, 138), dbp: randInt(60, 84), spo2: randInt(93, 96), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 9 分 (中樞性嚴重胸痛)',
+                history: '高血壓、高血脂、抽菸 30 年，父親有心肌梗塞病史。',
+                rationale: '典型心因性胸痛（壓迫感、冒冷汗、輻射痛）合併中樞性嚴重疼痛 (NRS 8–10)，高度懷疑急性冠心症 (ACS/STEMI)，依 TTAS 必須列為【第二級・危急】（10 分鐘內完成 12 導程心電圖）。',
+                protocol: '⚡ 10 分鐘內完成 12 導程 ECG！若為 STEMI 立即啟動心導管團隊 (Door-to-Balloon < 90 min)。'
+            },
+            {
+                id: 'L2_STROKE_FAST', level: 2, dept: '內科', majorEmergency: '急性腦中風 (Acute Stroke)',
+                alertTag: '⚠️ 疑似急性腦中風', arrival: '119 救護車',
+                gender: 'any', ageRange: [58, 82], avatar: '🧠',
+                cc: '1.5 小時前突然右側手腳無力、嘴角歪斜、說話含糊不清',
+                appearance: '清醒但講話大舌頭、右側嘴角下垂，右手平舉會迅速滑落。',
+                hpi: '家屬發現病人下午茶時突然杯子拿不穩掉落，講話無法表達完整意思，確定最後正常時間為 90 分鐘前。',
+                vitals: () => ({ bt: randFloat(36.3, 37.1), hr: randInt(76, 102), rr: randInt(18, 22), sbp: randInt(168, 196), dbp: randInt(92, 108), spo2: randInt(95, 98), ecg: 'normal' }),
+                gcs: 'E4V3M6 (13分・失語)', pain: 'NRS 0 分',
+                history: '心房顫動 (Af)、糖尿病，FAST 評估三項皆陽性，處於靜脈血栓溶解 (rt-PA) 黃金 4.5 小時內。',
+                rationale: '突發單側肢體無力與失語 (FAST 陽性) 且在發作 4.5 小時黃金治療窗內，合併 GCS 13，依 TTAS 屬【第二級・危急】。',
+                protocol: '⚡ 立即啟動急性腦中風團隊 (Code Stroke)！測指尖血糖並安排緊急腦部 CT 評估 rt-PA／取栓。'
+            },
+            {
+                id: 'L2_SEPSIS', level: 2, dept: '內科', majorEmergency: '嚴重敗血症 (Sepsis)',
+                alertTag: '⚠️ 疑似敗血症 (qSOFA≥2)', arrival: '家屬輪椅推入',
+                gender: 'any', ageRange: [64, 85], avatar: '🤒',
+                cc: '高燒畏寒兩天、今日開始精神嗜睡、呼吸急促',
+                appearance: '全身發抖、面頰潮紅、反應變慢，回答問題偶爾答非所問。',
+                hpi: '三天前開始解尿灼熱腰痛，今日高燒不退、食慾全無，家屬發現明顯喘與倦怠而送醫。',
+                vitals: () => ({ bt: randFloat(39.1, 40.2), hr: randInt(118, 134), rr: randInt(24, 28), sbp: randInt(86, 94), dbp: randInt(50, 58), spo2: randInt(92, 95), ecg: 'tachy' }),
+                gcs: 'E3V4M6 (13分・微嗜睡)', pain: 'NRS 5 分 (右側腰痛)',
+                history: '糖尿病、反覆泌尿道感染，qSOFA 達 3 分（意識改變、RR≥22、SBP≤100）。',
+                rationale: '發燒感染伴隨血流動力學邊緣不穩定 (SBP < 95、HR > 115)、呼吸急促與意識略改變 (GCS 13)，屬潛在快速惡化之嚴重敗血症，依 TTAS 為【第二級・危急】。',
+                protocol: '⚡ 啟動敗血症處置流程：儘速給氧、建立靜脈輸液、抽血乳酸與血培養、給予早期抗生素！'
+            },
+            {
+                id: 'L2_TRAUMA_HIGH_ENERGY', level: 2, dept: '外傷', majorEmergency: '重大外傷（高能量機轉）',
+                alertTag: '⚠️ 高能量車禍機轉', arrival: '119 救護車 (頸圈長背板)',
+                gender: 'M', ageRange: [19, 45], avatar: '🏍️',
+                cc: '高速機車與汽車相撞被拋飛 5 公尺，右大腿開放性骨折劇痛',
+                appearance: '意識清醒但表情極度痛苦，右大腿明顯變形腫脹、有 3 公分傷口滲血。',
+                hpi: '時速約 60 公里撞擊汽車側面後飛出，有戴安全帽，無失去意識，目前喊右大腿與骨盆處劇痛。',
+                vitals: () => ({ bt: randFloat(36.1, 36.8), hr: randInt(114, 128), rr: randInt(22, 26), sbp: randInt(98, 114), dbp: randInt(60, 74), spo2: randInt(95, 98), ecg: 'tachy' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 9 分 (股骨開放性骨折劇痛)',
+                history: '高能量創傷機轉合併長骨開放性骨折，目前生命徵象尚代償中但有潛在內出血風險。',
+                rationale: '雖目前意識清醒且血壓暫穩，但屬高能量創傷機轉、長骨開放性骨折伴隨心搏過速與嚴重疼痛 (NRS 9)，隨時可能失血惡化，依 TTAS 為【第二級・危急】。',
+                protocol: '⚡ 儘速安排進入外傷處置區，密切監測血壓、建立靜脈管路、止痛、破傷風與骨科會診！'
+            },
+            {
+                id: 'L2_PED_NEONATE_FEVER', level: 2, dept: '兒科', majorEmergency: null,
+                alertTag: '⚠️ 小於 3 個月嬰兒發燒', arrival: '父母抱入',
+                gender: 'any', ageMonths: [1, 2], isPed: true, avatar: '🍼',
+                cc: '2 個月大嬰兒今晨量額溫發燒 38.4°C、喝奶量減少',
+                appearance: '哭聲略顯無力但可安撫，無發紺、無皮疹，皮膚溫熱。',
+                hpi: '昨晚開始體溫偏高，今早量肛溫超過 38.2°C，奶量從原本 120ml 降至 70ml，無明顯咳嗽流鼻水。',
+                vitals: () => ({ bt: randFloat(38.2, 39.1), hr: randInt(152, 174), rr: randInt(38, 48), sbp: randInt(74, 88), dbp: randInt(42, 54), spo2: randInt(96, 99), ecg: 'normal' }),
+                gcs: 'E4V5M6 (嬰兒清醒可哭泣)', pain: 'FLACC 3 分 (微躁動)',
+                history: '足月產，無先天性疾病。注意：小於 3 個月嬰兒發燒隱藏嚴重細菌感染 (SBI) 高風險！',
+                rationale: '依台灣 TTAS 兒科發燒調節變數：凡年齡【小於 3 個月】之嬰兒出現發燒 (BT ≥ 38.0°C)，無論外觀看起來是否尚可，皆須列為【第二級・危急】以排除敗血症或腦膜炎！',
+                protocol: '⚡ 兒科高風險紅旗！需優先看診並進行完整敗血症篩檢 (Sepsis workup)。'
+            },
+            {
+                id: 'L2_OB_ECTOPIC', level: 2, dept: '婦產科', majorEmergency: '疑似子宮外孕內出血',
+                alertTag: '⚠️ 育齡女性劇烈下腹痛', arrival: '家屬輪椅推入',
+                gender: 'F', ageRange: [23, 37], avatar: '👩',
+                cc: '月經過期兩週，突發右側下腹撕裂劇痛、頭暈冒冷汗',
+                appearance: '面色蒼白、冒冷汗、身體蜷縮按住下腹，站起來時差點暈倒。',
+                hpi: '自行驗孕呈陽性尚未產檢，1 小時前突然右下腹劇痛合併少量陰道暗紅出血，有明顯反彈痛。',
+                vitals: () => ({ bt: randFloat(36.0, 36.7), hr: randInt(114, 128), rr: randInt(22, 26), sbp: randInt(86, 94), dbp: randInt(52, 60), spo2: randInt(96, 99), ecg: 'tachy' }),
+                gcs: 'E4V5M6 (15分・清醒頭暈)', pain: 'NRS 8 分 (中樞性嚴重下腹痛)',
+                history: '曾有骨盆腔發炎病史，高度懷疑子宮外孕破裂併腹腔內出血。',
+                rationale: '育齡女性懷孕初期劇烈腹痛 (中樞性 NRS 8) 合併血流動力學邊緣不穩 (HR > 110、SBP < 95、冒冷汗頭暈)，高度懷疑子宮外孕破裂內出血，依 TTAS 為【第二級・危急】。',
+                protocol: '⚡ 立即安排躺床、建立靜脈輸液、床邊超音波 (FAST) 與緊急會診婦產科！'
+            },
+            {
+                id: 'L2_OB_PREECLAMPSIA', level: 2, dept: '婦產科', majorEmergency: '重度子癇前症',
+                alertTag: '⚠️ 孕婦嚴重高血壓', arrival: '家屬陪同走入',
+                gender: 'F', ageRange: [28, 41], avatar: '🤰',
+                cc: '懷孕 34 週，突發劇烈頭痛、視力模糊與右上腹痛',
+                appearance: '雙下肢嚴重水腫，表情痛苦，主訴眼前偶爾出現閃光點。',
+                hpi: '產檢曾被提醒血壓偏高，今早開始頭痛欲裂且上腹悶痛，在家量血壓飆破 170 遂趕來急診。',
+                vitals: () => ({ bt: randFloat(36.4, 37.0), hr: randInt(92, 110), rr: randInt(20, 24), sbp: randInt(168, 188), dbp: randInt(108, 118), spo2: randInt(96, 99), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 8 分 (劇烈頭痛/上腹痛)',
+                history: '妊娠 34 週初產婦，具重度子癇前症 (Severe Preeclampsia) 與隨時發生子癇症抽搐之風險。',
+                rationale: '懷孕超過 20 週孕婦出現嚴重高血壓 (≥ 160/110 mmHg) 伴隨神經學症狀（劇烈頭痛、視力模糊）與右上腹痛，隨時可能演變為子癇症抽搐或 HELLP 症候群，依 TTAS 為【第二級・危急】。',
+                protocol: '⚡ 立即降壓、準備硫酸鎂 (MgSO4) 預防抽搐、監測胎心音並緊急會診產科！'
+            },
+            {
+                id: 'L2_ANAPHYLAXIS', level: 2, dept: '內科', majorEmergency: '嚴重過敏反應',
+                alertTag: '⚠️ 呼吸道水腫風險', arrival: '友人急忙攙扶進入',
+                gender: 'any', ageRange: [18, 45], avatar: '🦐',
+                cc: '吃完海鮮大餐 20 分鐘後全身起疹、嘴唇腫脹、聲音沙啞微喘',
+                appearance: '臉部與雙唇明顯腫脹、頸部與手臂大片膨疹，說話聲音明顯變沙啞。',
+                hpi: '過去對甲殼類輕微過敏，剛剛誤食蝦仁後迅速出現喉嚨緊縮感、吸氣有輕微哮鳴聲與頭暈。',
+                vitals: () => ({ bt: randFloat(36.3, 37.0), hr: randInt(116, 132), rr: randInt(24, 28), sbp: randInt(88, 98), dbp: randInt(54, 62), spo2: randInt(90, 93), ecg: 'tachy' }),
+                gcs: 'E4V5M6 (15分・焦慮清醒)', pain: 'NRS 2 分 (喉嚨緊繃感)',
+                history: '嚴重過敏反應 (Anaphylaxis) 侵犯呼吸道與循環系統，隨時可能喉頭水腫窒息。',
+                rationale: '過敏反應伴隨呼吸道受累徵象（嘴唇腫、聲音沙啞、喘鳴）及血壓偏低、心搏過速，屬潛在快速窒息休克之【第二級・危急】。',
+                protocol: '⚡ 立即給予肌肉注射腎上腺素 (Epinephrine IM)、給氧與靜脈輸液，嚴密監控呼吸道！'
+            },
+            {
+                id: 'L2_AORTIC_DISSECTION', level: 2, dept: '內科', majorEmergency: '主動脈剝離疑慮',
+                alertTag: '⚠️ 撕裂性胸背劇痛', arrival: '119 救護車',
+                gender: 'M', ageRange: [50, 74], avatar: '😣',
+                cc: '突發前胸穿透至後背之撕裂性劇痛，痛到無法忍受',
+                appearance: '滿身大汗、坐立難安、臉色蒼白，疼痛瞬間達到最高點。',
+                hpi: '有長期高血壓未規則控制，30 分鐘前搬重物時胸口突然像被刀撕開一樣痛到背部肩胛骨之間。',
+                vitals: () => ({ bt: randFloat(36.2, 36.8), hr: randInt(104, 122), rr: randInt(22, 26), sbp: randInt(188, 218), dbp: randInt(104, 118), spo2: randInt(94, 97), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 10 分 (中樞性極度撕裂痛)',
+                history: '長期高血壓，高度懷疑急性主動脈剝離 (Acute Aortic Dissection)。',
+                rationale: '突發性撕裂感胸背痛 (中樞性 NRS 10) 伴隨極度高血壓與冒冷汗，為致命性主動脈剝離典型表現，依 TTAS 必判【第二級・危急】。',
+                protocol: '⚡ 立即進急救/重症區，量測雙手血壓、迅速降心率與血壓、安排緊急胸腹主動脈 CTA！'
+            },
+            {
+                id: 'L2_UGI_BLEED', level: 2, dept: '內科', majorEmergency: '大量上消化道出血',
+                alertTag: '⚠️ 活動性吐血', arrival: '119 救護車',
+                gender: 'M', ageRange: [45, 72], avatar: '🩸',
+                cc: '半小時內連續吐出兩大口鮮血與咖啡渣、站起頭暈眼前發黑',
+                appearance: '結膜蒼白、嘴角殘留血跡、皮膚微濕冷，顯得虛弱。',
+                hpi: '有肝硬化及長期服用止痛藥病史，昨日開始解瀝青樣黑便，今日突然大量吐血。',
+                vitals: () => ({ bt: randFloat(36.1, 36.8), hr: randInt(116, 130), rr: randInt(22, 26), sbp: randInt(86, 94), dbp: randInt(52, 60), spo2: randInt(94, 97), ecg: 'tachy' }),
+                gcs: 'E4V5M6 (15分・清醒但頭暈)', pain: 'NRS 4 分 (上腹悶痛)',
+                history: 'B 型肝炎合併肝硬化，高度懷疑食道靜脈曲張破裂或消化性潰瘍大出血。',
+                rationale: '活動性大量吐血伴隨低血壓邊緣 (SBP < 95) 與明顯代償性心搏過速 (HR > 115)，具休克惡化高風險，依 TTAS 為【第二級・危急】。',
+                protocol: '⚡ 立即躺床建立雙條靜脈管路、備血輸血、給予靜脈 PPI 與緊急胃鏡評估！'
+            },
+            {
+                id: 'L2_HYPOGLYCEMIA', level: 2, dept: '內科', majorEmergency: '急性低血糖意識改變',
+                alertTag: '⚠️ 意識混亂・冒冷汗', arrival: '家屬攙扶輪椅推入',
+                gender: 'any', ageRange: [55, 82], avatar: '😵',
+                cc: '突然意識混亂、語無倫次、全身狂冒冷汗與手抖',
+                appearance: '全身衣衫被冷汗浸濕、眼神呆滯、對人時地定向感混亂。',
+                hpi: '糖尿病每日施打胰島素，今早打完針後只喝了半杯豆漿就出門散步，1 小時後開始胡言亂語。',
+                vitals: () => ({ bt: randFloat(35.9, 36.6), hr: randInt(106, 124), rr: randInt(20, 24), sbp: randInt(135, 160), dbp: randInt(78, 92), spo2: randInt(96, 99), ecg: 'normal' }),
+                gcs: 'E3V4M5 (12分・意識混亂)', pain: 'NRS 0 分',
+                history: '第二型糖尿病使用胰島素治療，高度懷疑嚴重低血糖（需立刻測 One-touch）。',
+                rationale: '急性意識狀態改變 (GCS 9–13) 合併交感神經興奮冒冷汗，若為嚴重低血糖延誤處置將導致不可逆腦損傷，依 TTAS 意識調節變數為【第二級・危急】。',
+                protocol: '⚡ 立即檢測床邊指尖血糖 (One-touch)，確認低血糖後立刻靜脈推注 50% 葡萄糖水！'
+            },
+            {
+                id: 'L2_PED_MENINGITIS', level: 2, dept: '兒科', majorEmergency: '疑似中樞神經感染',
+                alertTag: '⚠️ 兒科高燒伴意識改變', arrival: '父母焦急抱入',
+                gender: 'any', ageRange: [2, 6], isPed: true, avatar: '🤒',
+                cc: '持續高燒 40°C、剛才抽搐 2 分鐘、目前叫不太醒呈現嗜睡',
+                appearance: '病童眼神渙散、對陌生環境無反應、脖子僵硬微抗拒前彎，肢端出現少許紫斑。',
+                hpi: '發燒一天伴隨多次嘔吐，剛剛在家中眼睛上吊抽動約 2 分鐘，停止後超過 20 分鐘仍持續嗜睡。',
+                vitals: () => ({ bt: randFloat(39.4, 40.3), hr: randInt(148, 168), rr: randInt(32, 40), sbp: randInt(86, 102), dbp: randInt(50, 62), spo2: randInt(94, 97), ecg: 'tachy' }),
+                gcs: 'E3V3M5 (11分・嗜睡)', pain: 'FLACC 6 分 (頭痛哭鬧)',
+                history: '無熱痙攣家族史，出現抽搐後持續意識不清與紫斑，高度警惕細菌性腦膜炎。',
+                rationale: '兒科高燒伴隨意識改變 (GCS 11)、抽搐及皮疹/紫斑，屬高度危急之中樞神經感染警訊，依 TTAS 為【第二級・危急】。',
+                protocol: '⚡ 立即優先診治、給氧監測、評估隔離措施與早期經驗性抗生素治療！'
+            },
+
+            // ---------- 第三級 (緊急 / 黃) ----------
+            {
+                id: 'L3_APPENDICITIS', level: 3, dept: '內科', majorEmergency: null,
+                alertTag: null, arrival: '家屬陪同走入',
+                gender: 'any', ageRange: [18, 45], avatar: '😣',
+                cc: '右下腹痛持續半天，伴隨噁心、沒胃口與輕微發燒',
+                appearance: '走路略微彎腰護著右下腹，意識清楚、對答流暢。',
+                hpi: '昨晚原本是肚臍周圍悶痛，今早痛點轉移到右下腹且越來越明顯，走路震動會加重疼痛，嘔吐一次。',
+                vitals: () => ({ bt: randFloat(37.9, 38.6), hr: randInt(94, 108), rr: randInt(18, 21), sbp: randInt(114, 134), dbp: randInt(70, 84), spo2: randInt(97, 99), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 6 分 (中樞性中度腹痛)',
+                history: '無手術史，典型急性闌尾炎病程，目前生命徵象穩定。',
+                rationale: '中樞性中度急性腹痛 (NRS 4–7) 伴隨微燒，生命徵象穩定且無休克徵象，但需抽血、影像與外科評估，依 TTAS 為【第三級・緊急】。',
+                protocol: '📋 安排 30 分鐘內診治，先衛教禁食 (NPO) 以利後續超音波/CT 或手術評估。'
+            },
+            {
+                id: 'L3_RENAL_COLIC', level: 3, dept: '內科', majorEmergency: null,
+                alertTag: null, arrival: '自行走入 (表情痛苦)',
+                gender: 'M', ageRange: [30, 58], avatar: '😖',
+                cc: '突發左側腰部絞痛延伸至下腹鼠蹊部，伴隨肉眼血尿',
+                appearance: '坐立難安、頻頻按壓左後腰，但意識清楚、呼吸平順。',
+                hpi: '清晨突然被左腰痛醒，陣發性劇痛伴隨噁心，解尿呈淡紅色，無發燒畏寒。',
+                vitals: () => ({ bt: randFloat(36.4, 37.1), hr: randInt(92, 106), rr: randInt(18, 22), sbp: randInt(138, 158), dbp: randInt(82, 94), spo2: randInt(97, 99), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 7 分 (陣發中重度絞痛)',
+                history: '三年前曾有輸尿管結石病史，生命徵象穩定無感染徵象。',
+                rationale: '典型腎絞痛伴隨血尿，疼痛屬中度至偏重 (NRS 7) 且無發燒或休克，生命徵象穩定，依 TTAS 為【第三級・緊急】。',
+                protocol: '📋 安排 30 分鐘內診治，驗尿、止痛並評估結石大小與是否合併水腎。'
+            },
+            {
+                id: 'L3_PNEUMONIA', level: 3, dept: '內科', majorEmergency: null,
+                alertTag: null, arrival: '輪椅推入',
+                gender: 'any', ageRange: [58, 80], avatar: '😷',
+                cc: '咳嗽有濃黃痰四天、發燒 38.8°C、走路會喘',
+                appearance: '精神略顯疲倦、講話可完整成句，但深呼吸會引發咳嗽。',
+                hpi: '近四日食慾下降、反覆發燒，今日覺得胸悶微喘遂由家人陪同就醫。',
+                vitals: () => ({ bt: randFloat(38.5, 39.2), hr: randInt(98, 112), rr: randInt(21, 24), sbp: randInt(118, 142), dbp: randInt(68, 82), spo2: randInt(92, 94), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 3 分 (咳嗽胸痛)',
+                history: '高血壓病史，目前血氧處於輕度偏低 (92–94%) 但無重度窘迫。',
+                rationale: '感染發燒 (>38.5°C) 合併輕度呼吸困難與血氧輕度下降 (SpO2 92–94%)，血壓穩定且意識清楚，依 TTAS 為【第三級・緊急】。',
+                protocol: '📋 安排 30 分鐘內診治，安排胸部 X 光、抽血檢查並視需要給予鼻導管氧氣。'
+            },
+            {
+                id: 'L3_WRIST_FRACTURE', level: 3, dept: '外傷', majorEmergency: null,
+                alertTag: null, arrival: '家屬陪同走入',
+                gender: 'F', ageRange: [55, 76], avatar: '🦴',
+                cc: '浴室滑倒右手撐地，手腕明顯變形腫脹劇痛',
+                appearance: '左手小心托著右手腕，右腕呈現餐叉樣變形，但無開放傷口，手指微血管回充正常。',
+                hpi: '半小時前在家中踩到水滑倒，無撞到頭部，目前手腕完全無法轉動。',
+                vitals: () => ({ bt: randFloat(36.2, 36.9), hr: randInt(86, 102), rr: randInt(16, 20), sbp: randInt(132, 154), dbp: randInt(76, 88), spo2: randInt(97, 99), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 8 分 (周邊性劇痛)',
+                history: '骨質疏鬆病史，疑似遠端橈骨閉鎖性骨折 (Colles fracture)，末梢循環感覺正常。',
+                rationale: '閉鎖性骨折變形合併周邊性劇痛 (NRS 8–10)，生命徵象穩定且無神經血管受損，依 TTAS 周邊性重度疼痛對應【第三級・緊急】。',
+                protocol: '📋 安排 30 分鐘內診治，先予冰敷固定患肢、安排 X 光與止痛復位。'
+            },
+            {
+                id: 'L3_HEAD_LACERATION', level: 3, dept: '外傷', majorEmergency: null,
+                alertTag: null, arrival: '119 救護車 (彈性繃帶加壓)',
+                gender: 'any', ageRange: [22, 52], avatar: '🩹',
+                cc: '騎單車自摔撞到額頭，5 公分撕裂傷、微頭暈噁心',
+                appearance: '意識清楚對答切題，額頭加壓紗布微滲血，無嘔吐、無失憶。',
+                hpi: '20 分鐘前閃避野狗自摔，無失去意識，目前覺得頭暈脹痛，傷口較深需要縫合。',
+                vitals: () => ({ bt: randFloat(36.3, 36.9), hr: randInt(82, 98), rr: randInt(16, 19), sbp: randInt(118, 138), dbp: randInt(72, 84), spo2: randInt(98, 100), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 5 分 (額頭傷口痛)',
+                history: '無服用抗凝血劑，輕微頭部外傷伴需縫合之明顯撕裂傷。',
+                rationale: '輕微頭部外傷 (GCS 15、無意識喪失) 伴隨頭暈噁心及需縫合之撕裂傷，生命徵象穩定，依 TTAS 為【第三級・緊急】。',
+                protocol: '📋 安排 30 分鐘內診治，評估傷口清創縫合與頭部外傷留觀衛教。'
+            },
+            {
+                id: 'L3_PED_AGE_DEHYD', level: 3, dept: '兒科', majorEmergency: null,
+                alertTag: null, arrival: '父母抱入',
+                gender: 'any', ageRange: [3, 6], isPed: true, avatar: '🤢',
+                cc: '從昨晚起嘔吐 6 次、水瀉不止，嘴唇乾燥、不太想喝水',
+                appearance: '病童顯得疲倦依偎在媽媽懷裡，哭時眼淚減少、口腔黏膜微乾，但意識清楚。',
+                hpi: '幼兒園班上流行腸胃炎，今天完全吃不下東西，一喝水就吐，小便已經 7 小時沒解。',
+                vitals: () => ({ bt: randFloat(38.0, 38.7), hr: randInt(122, 136), rr: randInt(24, 28), sbp: randInt(92, 106), dbp: randInt(56, 66), spo2: randInt(97, 99), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒疲倦)', pain: 'FLACC 4 分 (肚子絞痛)',
+                history: '急性腸胃炎併輕中度脫水徵象，需止吐及靜脈點滴補液評估。',
+                rationale: '兒科持續嘔吐無法進食且出現輕中度脫水徵象（尿量減少、黏膜乾燥、心搏略快），生命徵象尚穩，依 TTAS 為【第三級・緊急】。',
+                protocol: '📋 安排 30 分鐘內診治，評估給予止吐藥、靜脈補液與電解質檢測。'
+            },
+            {
+                id: 'L3_PED_ASTHMA_MILD', level: 3, dept: '兒科', majorEmergency: null,
+                alertTag: null, arrival: '父母陪同走入',
+                gender: 'any', ageRange: [5, 10], isPed: true, avatar: '💨',
+                cc: '變天引發氣喘咳嗽，聽得到咻咻喘鳴聲',
+                appearance: '呼吸略顯費力但可完整說出句子，無嘴唇發紺、無明顯胸骨凹陷。',
+                hpi: '本身有氣喘病史，剛剛在家吸過一次短效支氣管擴張劑後稍緩解，但仍覺得胸口緊緊的。',
+                vitals: () => ({ bt: randFloat(36.5, 37.3), hr: randInt(110, 126), rr: randInt(24, 28), sbp: randInt(96, 110), dbp: randInt(60, 70), spo2: randInt(92, 94), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 2 分 (胸悶)',
+                history: '兒童氣喘輕中度急性發作，SpO2 處於 92–94% 範圍。',
+                rationale: '兒科氣喘輕中度發作，血氧 92–94%、可成句交談無發紺，需儘速給予霧化吸入治療，依 TTAS 為【第三級・緊急】。',
+                protocol: '📋 安排 30 分鐘內診治，給予支氣管擴張劑霧化吸入並追蹤血氧變化。'
+            },
+            {
+                id: 'L3_OB_THREATENED', level: 3, dept: '婦產科', majorEmergency: null,
+                alertTag: null, arrival: '先生陪同走入',
+                gender: 'F', ageRange: [26, 38], avatar: '🤰',
+                cc: '懷孕 10 週，下腹悶痛合併陰道少量點狀出血',
+                appearance: '表情焦慮緊張，但面色紅潤、行走正常、無頭暈冒冷汗。',
+                hpi: '上週產檢已照到胚囊與心跳，今日上班久站後發現護墊上有少量淡紅色出血與下腹輕中度悶脹感。',
+                vitals: () => ({ bt: randFloat(36.4, 37.1), hr: randInt(82, 96), rr: randInt(16, 19), sbp: randInt(106, 122), dbp: randInt(66, 76), spo2: randInt(98, 100), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 4 分 (下腹悶痛)',
+                history: '已確認子宮內懷孕 10 週（排除子宮外孕風險），生命徵象完全穩定。',
+                rationale: '懷孕早期 (<20週) 少量陰道出血伴輕中度下腹悶痛 (NRS 4)，且已排除子宮外孕、生命徵象穩定無大出血，依 TTAS 為【第三級・緊急】。',
+                protocol: '📋 安排 30 分鐘內由婦產科評估超音波與安胎處置。'
+            },
+            {
+                id: 'L3_AUR', level: 3, dept: '內科', majorEmergency: null,
+                alertTag: null, arrival: '家人攙扶走入',
+                gender: 'M', ageRange: [65, 84], avatar: '😣',
+                cc: '完全解不出尿已超過 10 小時，下腹部漲痛難耐',
+                appearance: '手按恥骨上方表情難受，觸診下腹明顯鼓脹如球。',
+                hpi: '有攝護腺肥大病史，昨晚吃感冒藥（含抗組織胺）後便開始尿不出來，越漲越痛。',
+                vitals: () => ({ bt: randFloat(36.3, 37.0), hr: randInt(86, 100), rr: randInt(17, 20), sbp: randInt(144, 166), dbp: randInt(80, 94), spo2: randInt(97, 99), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 6 分 (膀胱極度脹痛)',
+                history: '良性攝護腺肥大，典型藥物誘發急性尿滯留 (AUR)。',
+                rationale: '急性尿滯留伴隨中度下腹脹痛 (NRS 6)，生命徵象穩定，需儘速置放導尿管減壓，依 TTAS 為【第三級・緊急】。',
+                protocol: '📋 安排 30 分鐘內診治，評估膀胱掃描與置放導尿管 (Foley)。'
+            },
+            {
+                id: 'L3_CELLULITIS', level: 3, dept: '內科', majorEmergency: null,
+                alertTag: null, arrival: '自行一拐一拐走入',
+                gender: 'any', ageRange: [45, 72], avatar: '🦵',
+                cc: '右小腿紅腫熱痛範圍擴大兩天，今日開始發燒 38.6°C',
+                appearance: '右小腿皮膚明顯紅腫發亮、觸痛顯著，走路略微跛行但意識清晰。',
+                hpi: '三天前抓破蚊子叮咬處，傷口周圍逐漸紅腫發燙，今早量體溫發燒但無畏寒休克。',
+                vitals: () => ({ bt: randFloat(38.5, 39.0), hr: randInt(96, 108), rr: randInt(18, 21), sbp: randInt(118, 138), dbp: randInt(72, 84), spo2: randInt(97, 99), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 5 分 (局部脹痛)',
+                history: '糖尿病病史，疑似蜂窩性組織炎需評估靜脈抗生素治療。',
+                rationale: '局部軟組織感染（蜂窩性組織炎）合併發燒 (>38.5°C) 及糖尿病共病，但血壓穩定無敗血性休克徵象，依 TTAS 為【第三級・緊急】。',
+                protocol: '📋 安排 30 分鐘內診治，標記紅腫邊界、抽血並評估給予抗生素。'
+            },
+
+            // ---------- 第四級 (次緊急 / 綠) ----------
+            {
+                id: 'L4_ANKLE_SPRAIN', level: 4, dept: '外傷', majorEmergency: null,
+                alertTag: null, arrival: '友人攙扶單腳跳入',
+                gender: 'any', ageRange: [18, 38], avatar: '🏀',
+                cc: '打籃球搶籃板扭傷右腳踝，外側微腫疼痛',
+                appearance: '意識清醒談笑自如，右腳踝外側輕微腫脹瘀青，無明顯變形。',
+                hpi: '1 小時前踩到別人的腳翻船，冰敷後稍微舒服一些，可勉強踮腳，想照 X 光確認沒骨裂。',
+                vitals: () => ({ bt: randFloat(36.3, 37.0), hr: randInt(72, 88), rr: randInt(14, 18), sbp: randInt(112, 128), dbp: randInt(68, 80), spo2: randInt(98, 100), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 4 分 (周邊性輕中度痛)',
+                history: '無特殊病史，單純肢體輕度扭傷，末梢循環正常。',
+                rationale: '單純四肢扭傷無變形、周邊性中輕度疼痛 (NRS 4) 且生命徵象完全穩定，依 TTAS 為【第四級・次緊急】。',
+                protocol: '🟢 60 分鐘內診治即可，可先衛教 RICE（冰敷、抬高）並安排 X 光排除骨折。'
+            },
+            {
+                id: 'L4_FINGER_CUT', level: 4, dept: '外傷', majorEmergency: null,
+                alertTag: null, arrival: '自行走入',
+                gender: 'any', ageRange: [24, 55], avatar: '🔪',
+                cc: '切菜不小心割傷左手食指約 1.5 公分，已自行止血',
+                appearance: '用衛生紙包著左手食指，無滴血，手指彎曲伸直皆正常。',
+                hpi: '半小時前準備晚餐時被菜刀劃傷表皮，加壓 10 分鐘後已無活動性出血，想請醫師評估是否需要縫合或打破傷風。',
+                vitals: () => ({ bt: randFloat(36.2, 36.9), hr: randInt(70, 86), rr: randInt(14, 17), sbp: randInt(110, 130), dbp: randInt(68, 80), spo2: randInt(98, 100), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 3 分 (輕微刺痛)',
+                history: '無凝血異常，單純表淺小切割傷無肌腱神經損傷。',
+                rationale: '單純小型淺層切割傷、無活動性大出血、無功能受損且生命徵象穩定，依 TTAS 屬【第四級・次緊急】。',
+                protocol: '🟢 60 分鐘內診治，評估清創、組織膠/美容膠或簡易縫合與破傷風疫苗。'
+            },
+            {
+                id: 'L4_UTI_SIMPLE', level: 4, dept: '內科', majorEmergency: null,
+                alertTag: null, arrival: '自行走入',
+                gender: 'F', ageRange: [22, 46], avatar: '👩',
+                cc: '頻尿、解尿灼熱感一天，下腹微悶但無發燒無腰痛',
+                appearance: '步態穩健、精神良好，對答清晰。',
+                hpi: '最近工作忙常憋尿喝水少，昨晚開始一直跑廁所且尿道灼熱，無血尿、無發燒畏寒、無後腰痛。',
+                vitals: () => ({ bt: randFloat(36.5, 37.2), hr: randInt(74, 88), rr: randInt(14, 18), sbp: randInt(106, 124), dbp: randInt(66, 78), spo2: randInt(98, 100), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 3 分 (解尿輕微灼熱痛)',
+                history: '未懷孕，單純下泌尿道感染 (膀胱炎)，無腎盂腎炎紅旗徵象。',
+                rationale: '單純下泌尿道感染（無發燒、無腰痛、無全身症狀），中樞性輕度不適 (NRS < 4) 且生命徵象正常，依 TTAS 為【第四級・次緊急】。',
+                protocol: '🟢 60 分鐘內診治，留取中段尿液檢查並開立口服抗生素即可。'
+            },
+            {
+                id: 'L4_URI_LOW_FEVER', level: 4, dept: '內科', majorEmergency: null,
+                alertTag: null, arrival: '自行走入',
+                gender: 'any', ageRange: [20, 48], avatar: '🤧',
+                cc: '喉嚨痛、流鼻水、咳嗽兩天，今傍晚微燒 37.9°C',
+                appearance: '戴著口罩、精神活動力良好，講話略帶鼻音但無喘。',
+                hpi: '因診所已關門，覺得身體微熱喉嚨卡卡的，前來急診想拿感冒藥與退燒藥。',
+                vitals: () => ({ bt: randFloat(37.6, 38.2), hr: randInt(78, 92), rr: randInt(15, 18), sbp: randInt(112, 128), dbp: randInt(70, 82), spo2: randInt(98, 100), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 2 分 (喉嚨微痛)',
+                history: '無慢性心肺疾病，單純急性上呼吸道感染。',
+                rationale: '輕微上呼吸道症狀併低度發燒 (<38.5°C)，精神佳、無呼吸困難且生命徵象穩定，依 TTAS 為【第四級・次緊急】。',
+                protocol: '🟢 60 分鐘內診治，症狀治療衛教與門診追蹤。'
+            },
+            {
+                id: 'L4_URTICARIA_SIMPLE', level: 4, dept: '內科', majorEmergency: null,
+                alertTag: null, arrival: '自行走入',
+                gender: 'any', ageRange: [20, 44], avatar: '🖐️',
+                cc: '手臂與大腿起紅疹發癢兩小時，無呼吸困難、無嘴唇腫',
+                appearance: '意識清楚、呼吸順暢，前臂可見數塊粉紅色風疹塊，頻頻抓癢。',
+                hpi: '下午換季天氣變化加上吃了點辣味餅乾後皮膚開始發癢起疹，確認無胸悶、無聲音沙啞、無腹痛。',
+                vitals: () => ({ bt: randFloat(36.4, 37.0), hr: randInt(76, 90), rr: randInt(15, 18), sbp: randInt(110, 128), dbp: randInt(68, 80), spo2: randInt(98, 100), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 0 分 (僅皮膚搔癢)',
+                history: '單純皮膚性急性蕁麻疹，無全身性過敏反應 (Anaphylaxis) 徵象。',
+                rationale: '單純局部皮膚蕁麻疹，無呼吸道水腫、無喘鳴、無低血壓，生命徵象完全穩定，依 TTAS 為【第四級・次緊急】。',
+                protocol: '🟢 60 分鐘內診治，給予抗組織胺藥物並衛教若出現喘/嘴唇腫須立即返診。'
+            },
+            {
+                id: 'L4_PED_MILD_FEVER', level: 4, dept: '兒科', majorEmergency: null,
+                alertTag: null, arrival: '父母牽手走入',
+                gender: 'any', ageRange: [4, 9], isPed: true, avatar: '🧒',
+                cc: '咳嗽流鼻水一天，晚上微燒 38.0°C，但精神很好還在玩遊戲',
+                appearance: '病童活潑好動，在檢傷站好奇張望，呼吸平順無喘鳴。',
+                hpi: '吃得下晚餐也能正常喝水，家長擔心半夜會燒更高，趁診所休診帶來急診看一下。',
+                vitals: () => ({ bt: randFloat(37.8, 38.3), hr: randInt(96, 114), rr: randInt(18, 22), sbp: randInt(96, 110), dbp: randInt(58, 68), spo2: randInt(98, 100), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・活潑清醒)', pain: 'FLACC 1 分',
+                history: '年齡 > 3 歲，輕微發燒且外觀活潑無危險徵象。',
+                rationale: '大於 3 歲兒童輕微發燒 (<38.5°C)、活動力與食慾良好、生命徵象符合該年齡層正常值，依 TTAS 為【第四級・次緊急】。',
+                protocol: '🟢 60 分鐘內診治，給予退燒衛教與症狀支持藥物。'
+            },
+            {
+                id: 'L4_OB_VAGINITIS', level: 4, dept: '婦產科', majorEmergency: null,
+                alertTag: null, arrival: '自行走入',
+                gender: 'F', ageRange: [22, 42], avatar: '👩',
+                cc: '陰部搔癢、白色豆腐渣狀分泌物三天，無腹痛無發燒',
+                appearance: '外觀無不適、行走與對答完全正常。',
+                hpi: '近日熬夜壓力大，發現分泌物增加且外陰搔癢難受，但無下腹痛、無陰道出血、無懷孕。',
+                vitals: () => ({ bt: randFloat(36.3, 36.9), hr: randInt(70, 84), rr: randInt(14, 17), sbp: randInt(106, 122), dbp: randInt(66, 76), spo2: randInt(98, 100), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 1 分 (僅局部搔癢)',
+                history: '典型念珠菌陰道炎，無骨盆腔發炎徵象。',
+                rationale: '單純陰道炎搔癢不適，無發燒、無腹痛出血且生命徵象穩定，依 TTAS 為【第四級・次緊急】。',
+                protocol: '🟢 60 分鐘內診治，開立外用藥膏／塞劑並建議門診追蹤。'
+            },
+
+            // ---------- 第五級 (非緊急 / 藍) ----------
+            {
+                id: 'L5_REFILL_MED', level: 5, dept: '內科', majorEmergency: null,
+                alertTag: null, arrival: '自行走入',
+                gender: 'any', ageRange: [55, 76], avatar: '💊',
+                cc: '高血壓慢性病藥物吃完一天，目前完全無不適，想先拿三天藥',
+                appearance: '神態輕鬆、氣色紅潤，無任何頭痛胸悶症狀。',
+                hpi: '忘記預約本週的內科門診，藥剛好吃完，順路經過醫院想請急診醫師先開幾天高血壓藥撐到下週門診。',
+                vitals: () => ({ bt: randFloat(36.2, 36.8), hr: randInt(68, 82), rr: randInt(14, 16), sbp: randInt(122, 136), dbp: randInt(72, 82), spo2: randInt(98, 100), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 0 分 (無不適)',
+                history: '規則服藥之穩定高血壓，單純處方補藥需求。',
+                rationale: '單純慢性病補開藥、無任何急性症狀且生命徵象完全正常，無須急診緊急資源，依台灣 TTAS 為【第五級・非緊急】。',
+                protocol: '🔵 120 分鐘內診治，或衛教病人改掛日間門診以節省急診醫療資源。'
+            },
+            {
+                id: 'L5_STITCH_REMOVAL', level: 5, dept: '外傷', majorEmergency: null,
+                alertTag: null, arrival: '自行走入',
+                gender: 'any', ageRange: [25, 58], avatar: '🩹',
+                cc: '一週前手背外傷縫合，今日傷口已癒合，前來要求拆線換藥',
+                appearance: '傷口乾燥平整、無紅腫熱痛、無膿性分泌物，精神極佳。',
+                hpi: '外院告知滿 7 天可拆線，因白天上班沒空掛門診，下班順路來急診想請護理師拆線。',
+                vitals: () => ({ bt: randFloat(36.2, 36.8), hr: randInt(66, 80), rr: randInt(14, 16), sbp: randInt(112, 126), dbp: randInt(68, 78), spo2: randInt(98, 100), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 0 分',
+                history: '單純拆線換藥，無感染併發症。',
+                rationale: '單純傷口拆線／換藥且無感染發炎跡象，生命徵象正常無急性疼痛，依 TTAS 明確歸類為【第五級・非緊急】。',
+                protocol: '🔵 120 分鐘內處置，屬於非緊急之常規醫療需求。'
+            },
+            {
+                id: 'L5_CERT_ONLY', level: 5, dept: '內科', majorEmergency: null,
+                alertTag: null, arrival: '自行走入',
+                gender: 'any', ageRange: [24, 48], avatar: '📄',
+                cc: '上週感冒已完全康復，今日無症狀，來急診申請保險用診斷書',
+                appearance: '精神奕奕、無任何不適，手上拿著保險理賠申請表。',
+                hpi: '上週曾在急診看過感冒，目前症狀全消，單純前來補開乙種診斷證明書。',
+                vitals: () => ({ bt: randFloat(36.3, 36.8), hr: randInt(68, 82), rr: randInt(14, 16), sbp: randInt(110, 126), dbp: randInt(68, 78), spo2: randInt(98, 100), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 0 分',
+                history: '無急性醫療問題，純行政文件需求。',
+                rationale: '無任何急性身體不適、生命徵象正常，純屬開立診斷書等行政需求，依 TTAS 為【第五級・非緊急】。',
+                protocol: '🔵 120 分鐘內處理（實務上可引導至門診或櫃檯行政流程）。'
+            },
+            {
+                id: 'L5_MINOR_ABRASION', level: 5, dept: '外傷', majorEmergency: null,
+                alertTag: null, arrival: '自行走入',
+                gender: 'any', ageRange: [18, 42], avatar: '🚶',
+                cc: '走路踢到石頭膝蓋表皮微破皮擦傷，無出血，想擦藥膏',
+                appearance: '右膝約 1 公分表淺擦傷已乾涸，步態完全正常。',
+                hpi: '半小時前散步不小心磨破一點皮，家裡剛好沒優碘跟藥膏，過來急診處理一下。',
+                vitals: () => ({ bt: randFloat(36.3, 36.9), hr: randInt(70, 84), rr: randInt(14, 16), sbp: randInt(110, 124), dbp: randInt(66, 78), spo2: randInt(98, 100), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 1 分 (微破皮痛)',
+                history: '極輕微表淺擦傷，無需縫合或影像檢查。',
+                rationale: '輕微表淺破皮擦傷、無出血、疼痛極輕微 (NRS 0–3 周邊性) 且生命徵象完全正常，依 TTAS 為【第五級・非緊急】。',
+                protocol: '🔵 120 分鐘內處置，生理食鹽水清潔與衛教居家照護即可。'
+            },
+            {
+                id: 'L5_PED_MOSQUITO', level: 5, dept: '兒科', majorEmergency: null,
+                alertTag: null, arrival: '父母帶入',
+                gender: 'any', ageRange: [5, 10], isPed: true, avatar: '🦟',
+                cc: '小腿被蚊子咬起兩個紅包發癢，無發燒、無過敏腫脹',
+                appearance: '活蹦亂跳、開心吃著餅乾，小腿僅見兩處 0.5 公分單純蚊咬丘疹。',
+                hpi: '傍晚去公園玩被蚊子咬，家長擔心抓破皮，想來急診拿止癢藥膏。',
+                vitals: () => ({ bt: randFloat(36.4, 37.0), hr: randInt(86, 102), rr: randInt(18, 22), sbp: randInt(96, 108), dbp: randInt(58, 68), spo2: randInt(99, 100), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・活潑清醒)', pain: 'NRS 0 分 (僅微癢)',
+                history: '無昆蟲過敏史，無蜂窩性組織炎徵象。',
+                rationale: '單純輕微蚊蟲叮咬、無發燒、無紅腫擴散亦無全身過敏症狀，生命徵象正常，依 TTAS 為【第五級・非緊急】。',
+                protocol: '🔵 120 分鐘內診治，外用止癢藥膏與衛教冰敷即可。'
+            },
+            {
+                id: 'L5_OB_PREG_TEST', level: 5, dept: '婦產科', majorEmergency: null,
+                alertTag: null, arrival: '自行走入',
+                gender: 'F', ageRange: [23, 38], avatar: '👩',
+                cc: '月經遲來三天，完全無腹痛無出血，想來急診驗孕確認',
+                appearance: '氣色良好、步態輕鬆，無任何不適主訴。',
+                hpi: '平常月經很準時，這次晚了三天心裡很緊張，下班藥局關門了便想直接來急診驗孕。',
+                vitals: () => ({ bt: randFloat(36.3, 36.9), hr: randInt(68, 82), rr: randInt(14, 16), sbp: randInt(106, 120), dbp: randInt(66, 76), spo2: randInt(99, 100), ecg: 'normal' }),
+                gcs: 'E4V5M6 (15分・清醒)', pain: 'NRS 0 分',
+                history: '無腹痛、無陰道出血、無暈眩，純例行驗孕需求。',
+                rationale: '無腹痛、無陰道出血且生命徵象完全穩定之單純驗孕需求，依 TTAS 屬【第五級・非緊急】。',
+                protocol: '🔵 120 分鐘內處理，或衛教至婦產科門診進行常規驗孕與產檢。'
+            }
+        ];
+
+        // =========================================
+        // 4. 遊戲狀態管理與儲存 (LocalStorage)
+        // =========================================
+        const STORAGE_KEY = 'tw_ttas_triage_game_v1';
+        const TOTAL_LEVELS = 30;
+        const PATIENTS_PER_LEVEL = 20;
+        const TIME_LIMIT_SEC = 120; // 每位病人限時 2 分鐘
+
+        const state = {
+            unlockedLevel: 1,
+            clearedLevels: {}, // { levelNum: { accuracy: 95, avgTime: 22 } }
+            instructorMode: false,
+
+            // 當前關卡執行狀態
+            currentLevel: 1,
+            patientQueue: [],
+            currentIdx: 0,
+            currentPatient: null,
+            vitalsMeasured: false,
+            extraAssessed: false,
+            hasWrongOnCurrent: false,
+            firstTryCorrectCount: 0,
+            totalTimeSpentOnLevel: 0,
+
+            // 計時器
+            timeLeft: TIME_LIMIT_SEC,
+            timerId: null,
+            isPaused: false
+        };
+
+        function loadProgress() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const data = JSON.parse(raw);
+                    state.unlockedLevel = Math.min(TOTAL_LEVELS, Math.max(1, data.unlockedLevel || 1));
+                    state.clearedLevels = data.clearedLevels || {};
+                }
+            } catch (e) {
+                console.warn('無法讀取存檔，使用預設進度');
+            }
+        }
+
+        function saveProgress() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                    unlockedLevel: state.unlockedLevel,
+                    clearedLevels: state.clearedLevels
+                }));
+            } catch (e) {}
+        }
+
+        // =========================================
+        // 5. 生成單一關卡的 20 組隨機病人
+        //    確保每關都包含 1~5 級、五大急症與內/外/兒/婦產科
+        // =========================================
+        function instantiatePatient(template, serialNum) {
+            const gender = template.gender === 'any' ? pick(['M', 'F']) : template.gender;
+            const surname = pick(SURNAMES);
+            let name = surname + (gender === 'M' ? pick(MALE_NAMES) : pick(FEMALE_NAMES));
+            let ageText = '';
+
+            if (template.ageMonths) {
+                const m = randInt(template.ageMonths[0], template.ageMonths[1]);
+                ageText = `${m} 個月大`;
+                name = surname + pick(BABY_NAMES);
+            } else {
+                const age = randInt(template.ageRange[0], template.ageRange[1]);
+                ageText = `${age} 歲`;
+                if (template.isPed && age <= 5) {
+                    name = surname + pick(BABY_NAMES);
+                }
+            }
+
+            const vitals = template.vitals();
+            const map = vitals.sbp > 0 ? Math.round((vitals.sbp + 2 * vitals.dbp) / 3) : 0;
+
+            return {
+                ...template,
+                caseCode: `L${String(state.currentLevel).padStart(2, '0')}-${String(serialNum).padStart(2, '0')}`,
+                patientName: name,
+                genderText: gender === 'M' ? '男性' : '女性',
+                ageText,
+                vitals: { ...vitals, map }
+            };
+        }
+
+        function generateLevelPatients(levelNum) {
+            const byLevel = { 1: [], 2: [], 3: [], 4: [], 5: [] };
+            CASE_TEMPLATES.forEach(t => byLevel[t.level].push(t));
+
+            // 隨關卡難度微調危急與五大急症比例，但每關必含 1~5 級全覆蓋
+            const quota = levelNum <= 10
+                ? { 1: 3, 2: 5, 3: 5, 4: 4, 5: 3 }
+                : levelNum <= 20
+                    ? { 1: 4, 2: 6, 3: 5, 4: 3, 5: 2 }
+                    : { 1: 5, 2: 6, 3: 4, 4: 3, 5: 2 };
+
+            const selectedTemplates = [];
+
+            // 確保每關至少抽到 1 個 OHCA 或 Trauma Blue 讓臨床演練更真實
+            const mustHaveSpecial = pick(byLevel[1].filter(t => t.id.includes('OHCA') || t.id.includes('TRAUMA')));
+            selectedTemplates.push(mustHaveSpecial);
+            quota[1]--;
+
+            for (let lv = 1; lv <= 5; lv++) {
+                const pool = [...byLevel[lv]].sort(() => Math.random() - 0.5);
+                for (let i = 0; i < quota[lv]; i++) {
+                    selectedTemplates.push(pool[i % pool.length]);
+                }
+            }
+
+            // 隨機洗牌 20 組病人順序
+            for (let i = selectedTemplates.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [selectedTemplates[i], selectedTemplates[j]] = [selectedTemplates[j], selectedTemplates[i]];
+            }
+
+            return selectedTemplates.map((tpl, idx) => instantiatePatient(tpl, idx + 1));
+        }
+
+        // =========================================
+        // 6. DOM 參照與介面渲染邏輯
+        // =========================================
+        const el = {
+            viewLobby: document.getElementById('view-lobby'),
+            viewGame: document.getElementById('view-game'),
+            btnBackMap: document.getElementById('btn-back-map'),
+            levelGrid: document.getElementById('level-grid'),
+            lobbyCleared: document.getElementById('lobby-cleared'),
+            toggleInstructor: document.getElementById('toggle-instructor'),
+
+            hudLevel: document.getElementById('hud-level'),
+            hudLevelTheme: document.getElementById('hud-level-theme'),
+            hudPatientIdx: document.getElementById('hud-patient-idx'),
+            hudAccuracy: document.getElementById('hud-accuracy'),
+            hudTimer: document.getElementById('hud-timer'),
+            hudTimerBar: document.getElementById('hud-timer-bar'),
+
+            ptDept: document.getElementById('pt-dept'),
+            ptArrival: document.getElementById('pt-arrival'),
+            ptAlertBadge: document.getElementById('pt-alert-badge'),
+            ptCaseId: document.getElementById('pt-case-id'),
+            ptAvatar: document.getElementById('pt-avatar'),
+            ptName: document.getElementById('pt-name'),
+            ptDemo: document.getElementById('pt-demo'),
+            ptAppearance: document.getElementById('pt-appearance'),
+            ptCC: document.getElementById('pt-cc'),
+            ptHPI: document.getElementById('pt-hpi'),
+            extraBox: document.getElementById('extra-assessment-box'),
+            ptGCS: document.getElementById('pt-gcs'),
+            ptPain: document.getElementById('pt-pain'),
+            ptHistory: document.getElementById('pt-history'),
+
+            btnMeasure: document.getElementById('btn-measure-vitals'),
+            btnMeasureText: document.getElementById('btn-measure-text'),
+            btnExtra: document.getElementById('btn-assess-extra'),
+            btnExtraText: document.getElementById('btn-extra-text'),
+
+            monitorLed: document.getElementById('monitor-led'),
+            monitorStatus: document.getElementById('monitor-status'),
+            monitorNote: document.getElementById('monitor-note'),
+            ecgWave: document.getElementById('ecg-wave'),
+            valHR: document.getElementById('val-hr'),
+            valSpO2: document.getElementById('val-spo2'),
+            valBP: document.getElementById('val-bp'),
+            valMAP: document.getElementById('val-map'),
+            valRR: document.getElementById('val-rr'),
+            valBT: document.getElementById('val-bt'),
+
+            fbModal: document.getElementById('feedback-modal'),
+            fbIconBox: document.getElementById('fb-icon-box'),
+            fbTitle: document.getElementById('fb-title'),
+            fbSubtitle: document.getElementById('fb-subtitle'),
+            fbBadgeRow: document.getElementById('fb-badge-row'),
+            fbRationale: document.getElementById('fb-rationale'),
+            fbProtocolBox: document.getElementById('fb-protocol-box'),
+            fbActions: document.getElementById('fb-actions'),
+
+            clearModal: document.getElementById('level-clear-modal'),
+            clearLevelNum: document.getElementById('clear-level-num'),
+            clearAccuracy: document.getElementById('clear-accuracy'),
+            clearAvgTime: document.getElementById('clear-avg-time'),
+
+            refModal: document.getElementById('ref-modal'),
+            toast: document.getElementById('toast'),
+            toastIcon: document.getElementById('toast-icon'),
+            toastText: document.getElementById('toast-text')
+        };
+
+        let toastTimer = null;
+        function showToast(msg, icon = '🩺') {
+            el.toastIcon.textContent = icon;
+            el.toastText.textContent = msg;
+            el.toast.classList.remove('-translate-y-24', 'opacity-0');
+            el.toast.classList.add('translate-y-0', 'opacity-100');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                el.toast.classList.add('-translate-y-24', 'opacity-0');
+                el.toast.classList.remove('translate-y-0', 'opacity-100');
+            }, 2200);
+        }
+
+        // 渲染 30 關卡大廳
+        function renderLobby() {
+            stopTimer();
+            el.viewGame.classList.add('hidden');
+            el.viewLobby.classList.remove('hidden');
+            el.btnBackMap.classList.add('hidden');
+
+            const clearedCount = Object.keys(state.clearedLevels).length;
+            el.lobbyCleared.textContent = clearedCount;
+            el.levelGrid.innerHTML = '';
+
+            for (let lv = 1; lv <= TOTAL_LEVELS; lv++) {
+                const isCleared = Boolean(state.clearedLevels[lv]);
+                const isUnlocked = state.instructorMode || lv <= state.unlockedLevel;
+                const record = state.clearedLevels[lv];
+
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.disabled = !isUnlocked;
+                btn.className = `level-node rounded-xl p-3 text-left border flex flex-col justify-between gap-1.5 ${
+                    isCleared
+                        ? 'bg-emerald-950/45 border-emerald-500/45 text-white cursor-pointer'
+                        : isUnlocked
+                            ? 'bg-slate-900/90 border-sky-500/40 text-white cursor-pointer shadow-md shadow-sky-900/20'
+                            : 'locked bg-slate-950/60 border-slate-800/80 text-slate-500 cursor-not-allowed opacity-65'
+                }`;
+
+                btn.innerHTML = `
+                    <div class="flex items-center justify-between w-full">
+                        <span class="font-mono-num text-sm font-black ${isCleared ? 'text-emerald-400' : isUnlocked ? 'text-sky-400' : 'text-slate-600'}">
+                            LV.${String(lv).padStart(2, '0')}
+                        </span>
+                        <span class="text-xs">${isCleared ? '✅' : isUnlocked ? '🩺' : '🔒'}</span>
+                    </div>
+                    <div class="text-xs font-bold truncate w-full">${LEVEL_THEMES[lv - 1]}</div>
+                    <div class="text-[10px] font-mono-num ${isCleared ? 'text-emerald-300/90' : 'text-slate-400'}">
+                        ${isCleared ? `正確率 ${record.accuracy}%` : isUnlocked ? '20 位病人待檢傷' : '完成前一關解鎖'}
+                    </div>
+                `;
+
+                if (isUnlocked) {
+                    btn.addEventListener('click', () => startLevel(lv));
+                }
+                el.levelGrid.appendChild(btn);
+            }
+        }
+
+        // 開始指定關卡
+        function startLevel(levelNum) {
+            state.currentLevel = levelNum;
+            state.patientQueue = generateLevelPatients(levelNum);
+            state.currentIdx = 0;
+            state.firstTryCorrectCount = 0;
+            state.totalTimeSpentOnLevel = 0;
+
+            el.viewLobby.classList.add('hidden');
+            el.viewGame.classList.remove('hidden');
+            el.btnBackMap.classList.remove('hidden');
+
+            el.hudLevel.textContent = levelNum;
+            el.hudLevelTheme.textContent = LEVEL_THEMES[levelNum - 1];
+            el.clearModal.classList.remove('open');
+
+            loadPatient(0);
+        }
+
+        // 載入單一病人資料並重設 2 分鐘倒數與生理監視器
+        function loadPatient(idx) {
+            const pt = state.patientQueue[idx];
+            state.currentIdx = idx;
+            state.currentPatient = pt;
+            state.vitalsMeasured = false;
+            state.extraAssessed = false;
+            state.hasWrongOnCurrent = false;
+            state.isPaused = false;
+
+            el.hudPatientIdx.textContent = idx + 1;
+            const acc = idx === 0 ? 100 : Math.round((state.firstTryCorrectCount / idx) * 100);
+            el.hudAccuracy.textContent = `${acc}%`;
+
+            // 科別標籤著色
+            const deptColors = {
+                '內科': 'bg-sky-500/20 text-sky-300 border-sky-400/35',
+                '外傷': 'bg-rose-500/20 text-rose-300 border-rose-400/35',
+                '兒科': 'bg-amber-500/20 text-amber-300 border-amber-400/35',
+                '婦產科': 'bg-pink-500/20 text-pink-300 border-pink-400/35'
+            };
+            el.ptDept.className = `px-2.5 py-1 rounded-lg text-xs font-bold border ${deptColors[pt.dept] || deptColors['內科']}`;
+            el.ptDept.textContent = pt.dept;
+
+            el.ptArrival.textContent = pt.arrival;
+            el.ptCaseId.textContent = `#${pt.caseCode}`;
+
+            if (pt.alertTag) {
+                el.ptAlertBadge.textContent = pt.alertTag;
+                el.ptAlertBadge.classList.remove('hidden');
+            } else {
+                el.ptAlertBadge.classList.add('hidden');
+            }
+
+            el.ptAvatar.textContent = pt.avatar;
+            el.ptName.textContent = pt.patientName;
+            el.ptDemo.textContent = `${pt.ageText}・${pt.genderText}`;
+            el.ptAppearance.textContent = pt.appearance;
+            el.ptCC.textContent = pt.cc;
+            el.ptHPI.textContent = pt.hpi;
+
+            // 重設額外評估區
+            el.extraBox.classList.add('hidden');
+            el.btnExtra.disabled = false;
+            el.btnExtraText.textContent = '評估 GCS / 疼痛 / 病史';
+
+            // 重設生理監視器為待機狀態
+            resetMonitorDisplay();
+            el.btnMeasure.disabled = false;
+            el.btnMeasureText.textContent = '監測生命徵象 (TPR/BP/SpO2)';
+
+            // 啟動 2 分鐘倒數
+            startTimer();
+        }
+
+        function resetMonitorDisplay() {
+            el.monitorLed.className = 'w-2.5 h-2.5 rounded-full bg-slate-600';
+            el.monitorStatus.textContent = 'STANDBY - 請點擊監測';
+            el.monitorStatus.className = 'text-[11px] font-mono-num text-amber-400';
+            el.monitorNote.textContent = '💡 請點擊「監測生命徵象」連接生理監視器';
+
+            el.ecgWave.setAttribute('d', 'M 0 25 L 360 25');
+            el.ecgWave.setAttribute('stroke', '#1e293b');
+            el.ecgWave.classList.remove('ecg-path');
+
+            [el.valHR, el.valSpO2, el.valBP, el.valRR, el.valBT].forEach(n => n.classList.remove('vital-alarm'));
+            el.valHR.textContent = '--';
+            el.valSpO2.textContent = '--';
+            el.valBP.textContent = '--- / ---';
+            el.valMAP.textContent = '(--)';
+            el.valRR.textContent = '--';
+            el.valBT.textContent = '--.-';
+        }
+
+        // 點擊「監測生命徵象」：顯示隨機生成的臨床數值與 ECG 波形
+        function measureVitals() {
+            if (!state.currentPatient || state.vitalsMeasured) return;
+            const pt = state.currentPatient;
+            const v = pt.vitals;
+            state.vitalsMeasured = true;
+
+            const isCritical = pt.level <= 2;
+            AudioFX.playMonitorBeep(isCritical);
+
+            el.btnMeasure.disabled = true;
+            el.btnMeasureText.textContent = '✓ 已完成生命徵象監測';
+
+            el.monitorLed.className = `w-2.5 h-2.5 rounded-full ${isCritical ? 'bg-red-500 animate-ping' : 'bg-emerald-400'}`;
+            el.monitorStatus.textContent = v.hr === 0 ? 'ALARM: ASYSTOLE / NO PULSE' : isCritical ? 'ALARM: ABNORMAL VITALS' : 'MONITORING ACTIVE';
+            el.monitorStatus.className = `text-[11px] font-mono-num font-bold ${isCritical ? 'text-red-400' : 'text-emerald-400'}`;
+
+            // 設定對應心電圖波形
+            if (v.ecg === 'flatline') {
+                el.ecgWave.setAttribute('d', 'M 0 25 L 360 25');
+                el.ecgWave.setAttribute('stroke', '#ef4444');
+                el.ecgWave.classList.remove('ecg-path');
+            } else if (v.ecg === 'tachy') {
+                el.ecgWave.setAttribute('d', 'M0,25 L15,25 L20,20 L25,25 L30,4 L35,42 L40,25 L52,25 L57,20 L62,25 L67,4 L72,42 L77,25 L90,25 L95,20 L100,25 L105,4 L110,42 L115,25 L130,25 L135,20 L140,25 L145,4 L150,42 L155,25 L170,25 L175,20 L180,25 L185,4 L190,42 L195,25 L210,25 L215,20 L220,25 L225,4 L230,42 L235,25 L250,25 L255,20 L260,25 L265,4 L270,42 L275,25 L290,25 L295,20 L300,25 L305,4 L310,42 L315,25 L330,25 L335,20 L340,25 L345,4 L350,42 L360,25');
+                el.ecgWave.setAttribute('stroke', '#f97316');
+                el.ecgWave.classList.add('ecg-path');
+            } else {
+                el.ecgWave.setAttribute('d', 'M0,25 L35,25 L42,20 L48,25 L55,5 L62,40 L68,25 L82,25 L90,21 L98,25 L145,25 L152,20 L158,25 L165,5 L172,40 L178,25 L192,25 L200,21 L208,25 L255,25 L262,20 L268,25 L275,5 L282,40 L288,25 L302,25 L310,21 L318,25 L360,25');
+                el.ecgWave.setAttribute('stroke', '#10b981');
+                el.ecgWave.classList.add('ecg-path');
+            }
+
+            // 填入數值
+            el.valHR.textContent = v.hr;
+            el.valSpO2.textContent = v.spo2;
+            el.valBP.textContent = `${v.sbp} / ${v.dbp}`;
+            el.valMAP.textContent = `(${v.map})`;
+            el.valRR.textContent = v.rr;
+            el.valBT.textContent = v.bt.toFixed(1);
+
+            // 針對危險數值加上警示閃爍（比照真實生理監視器上下限警報）
+            if (v.hr === 0 || (!pt.isPed && (v.hr > 120 || v.hr < 55)) || (pt.isPed && v.hr < 80)) el.valHR.classList.add('vital-alarm');
+            if (v.spo2 < 92) el.valSpO2.classList.add('vital-alarm');
+            if (v.sbp < 90 || v.sbp >= 180) el.valBP.classList.add('vital-alarm');
+            if (v.rr === 0 || (!pt.isPed && (v.rr > 24 || v.rr < 10))) el.valRR.classList.add('vital-alarm');
+            if (v.bt >= 38.5 || v.bt < 35.5) el.valBT.classList.add('vital-alarm');
+
+            el.monitorNote.textContent = pt.isPed
+                ? '👶 注意：兒科病人請依據年齡層正常生命徵象範圍判讀'
+                : '🩺 生命徵象已更新，請結合主訴與 GCS/疼痛進行五級檢傷';
+        }
+
+        // 點擊「評估 GCS / 疼痛 / 病史」
+        function assessExtra() {
+            if (!state.currentPatient || state.extraAssessed) return;
+            const pt = state.currentPatient;
+            state.extraAssessed = true;
+
+            el.ptGCS.textContent = pt.gcs;
+            el.ptPain.textContent = pt.pain;
+            el.ptHistory.textContent = pt.history;
+            el.extraBox.classList.remove('hidden');
+
+            el.btnExtra.disabled = true;
+            el.btnExtraText.textContent = '✓ 已完成意識與疼痛評估';
+        }
+
+        // =========================================
+        // 7. 兩分鐘倒數計時器邏輯
+        // =========================================
+        function startTimer() {
+            stopTimer();
+            state.timeLeft = TIME_LIMIT_SEC;
+            updateTimerUI();
+
+            state.timerId = setInterval(() => {
+                if (state.isPaused) return;
+                state.timeLeft--;
+                updateTimerUI();
+
+                if (state.timeLeft <= 10 && state.timeLeft > 0) {
+                    AudioFX.playTick();
+                }
+
+                if (state.timeLeft <= 0) {
+                    stopTimer();
+                    handleTimeout();
+                }
+            }, 1000);
+        }
+
+        function stopTimer() {
+            if (state.timerId) {
+                clearInterval(state.timerId);
+                state.timerId = null;
+            }
+        }
+
+        function updateTimerUI() {
+            const m = String(Math.floor(state.timeLeft / 60)).padStart(2, '0');
+            const s = String(state.timeLeft % 60).padStart(2, '0');
+            el.hudTimer.textContent = `${m}:${s}`;
+
+            const pct = (state.timeLeft / TIME_LIMIT_SEC) * 100;
+            el.hudTimerBar.style.width = `${pct}%`;
+
+            if (state.timeLeft <= 15) {
+                el.hudTimer.className = 'font-mono-num text-lg text-red-400 vital-alarm';
+                el.hudTimerBar.className = 'h-full bg-gradient-to-r from-red-600 to-rose-400 transition-all duration-500 rounded-full';
+            } else if (state.timeLeft <= 40) {
+                el.hudTimer.className = 'font-mono-num text-lg text-amber-400';
+                el.hudTimerBar.className = 'h-full bg-gradient-to-r from-amber-500 to-yellow-400 transition-all duration-500 rounded-full';
+            } else {
+                el.hudTimer.className = 'font-mono-num text-lg text-emerald-400';
+                el.hudTimerBar.className = 'h-full bg-gradient-to-r from-emerald-400 to-sky-400 transition-all duration-500 rounded-full';
+            }
+        }
+
+        // =========================================
+        // 8. 檢傷判定與教學回饋彈窗
+        // =========================================
+        function submitTriage(chosenLevel) {
+            if (state.isPaused || !state.currentPatient) return;
+
+            // 若完全沒量測生命徵象就點選，提醒一下（但若 OHCA 明顯可立即判定仍允許，這裡做友善提醒但不強制卡死）
+            const pt = state.currentPatient;
+            state.isPaused = true;
+
+            const isCorrect = chosenLevel === pt.level;
+            const timeUsed = TIME_LIMIT_SEC - state.timeLeft;
+
+            if (isCorrect) {
+                AudioFX.playCorrect();
+                state.totalTimeSpentOnLevel += timeUsed;
+                if (!state.hasWrongOnCurrent) {
+                    state.firstTryCorrectCount++;
+                }
+                showFeedbackModal(true, chosenLevel, false);
+            } else {
+                AudioFX.playWrong();
+                state.hasWrongOnCurrent = true;
+                showFeedbackModal(false, chosenLevel, false);
+            }
+        }
+
+        function handleTimeout() {
+            state.isPaused = true;
+            state.hasWrongOnCurrent = true;
+            AudioFX.playWrong();
+            showFeedbackModal(false, null, true);
+        }
+
+        function showFeedbackModal(isCorrect, chosenLevel, isTimeout) {
+            const pt = state.currentPatient;
+            const correctMeta = TTAS_META[pt.level];
+
+            if (isCorrect) {
+                el.fbIconBox.className = 'w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center text-2xl shrink-0';
+                el.fbIconBox.textContent = '✅';
+                el.fbTitle.textContent = '檢傷判定正確！';
+                el.fbTitle.className = 'text-xl font-black text-emerald-400';
+                el.fbSubtitle.textContent = !state.vitalsMeasured && pt.level > 1
+                    ? '判定正確！（貼心提醒：臨床仍建議完整量測生命徵象留紀錄）'
+                    : `精準符合台灣衛福部 TTAS 檢傷標準（耗時 ${TIME_LIMIT_SEC - state.timeLeft} 秒）`;
+            } else if (isTimeout) {
+                el.fbIconBox.className = 'w-12 h-12 rounded-2xl bg-red-500/20 border border-red-400/50 flex items-center justify-center text-2xl shrink-0';
+                el.fbIconBox.textContent = '⏰';
+                el.fbTitle.textContent = '檢傷超時（已超過 2 分鐘）';
+                el.fbTitle.className = 'text-xl font-black text-red-400';
+                el.fbSubtitle.textContent = '急診檢傷須在 2 分鐘內快速完成分級，請檢視解析後重新判定！';
+            } else {
+                const isUnderTriage = chosenLevel > pt.level;
+                el.fbIconBox.className = 'w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-2xl shrink-0';
+                el.fbIconBox.textContent = '⚠️';
+                el.fbTitle.textContent = isUnderTriage ? '檢傷分級過低（低估風險 Under-triage）' : '檢傷分級過高（過度分級 Over-triage）';
+                el.fbTitle.className = 'text-lg sm:text-xl font-black text-amber-400';
+                el.fbSubtitle.textContent = isUnderTriage
+                    ? '注意！低估檢傷級數可能延誤危急病人黃金搶救時間。'
+                    : '過度分級可能排擠真正危急病人的急診醫療資源。';
+            }
+
+            // 標籤列
+            let badgesHTML = '';
+            if (chosenLevel) {
+                const chosenMeta = TTAS_META[chosenLevel];
+                badgesHTML += `<span class="px-3 py-1 rounded-lg text-xs font-bold border ${chosenMeta.color}">您的判定：${chosenMeta.short}</span>`;
+            }
+            if (isCorrect) {
+                badgesHTML += `<span class="px-3 py-1 rounded-lg text-xs font-bold border ${correctMeta.color}">正確答案：${correctMeta.name} (${correctMeta.wait})</span>`;
+            }
+            if (pt.majorEmergency) {
+                badgesHTML += `<span class="px-3 py-1 rounded-lg text-xs font-black bg-rose-600/30 text-rose-200 border border-rose-500/60">🚨 五大急症：${pt.majorEmergency}</span>`;
+            }
+            el.fbBadgeRow.innerHTML = badgesHTML;
+
+            // 解析內容（答錯時給出臨床引導，答對時給完整解析）
+            if (isCorrect) {
+                el.fbRationale.textContent = pt.rationale;
+                el.fbProtocolBox.textContent = pt.protocol;
+                el.fbProtocolBox.classList.remove('hidden');
+            } else {
+                const hintMsg = !state.vitalsMeasured
+                    ? '您尚未連接生理監視器！請先點擊「監測生命徵象」與「評估 GCS / 疼痛」，再依據 TTAS 調節變數重新判定。'
+                    : `臨床提示：請再次檢視本病人的生命徵象（BP ${pt.vitals.sbp}/${pt.vitals.dbp}、HR ${pt.vitals.hr}、SpO2 ${pt.vitals.spo2}%、BT ${pt.vitals.bt.toFixed(1)}°C）、意識狀態（${pt.gcs}）與主訴危險因子（${pt.majorEmergency || pt.dept + '急症'}），正確級數應為【${chosenLevel && chosenLevel > pt.level ? '更緊急' : '較次緊急'}】的級別。`;
+                el.fbRationale.textContent = isTimeout
+                    ? `本題正確級數為【${correctMeta.name}】。${pt.rationale}`
+                    : hintMsg;
+                el.fbProtocolBox.classList.add('hidden');
+            }
+
+            // 按鈕區：答對即可進入下一位（或通關）；答錯可重試直到答對
+            if (isCorrect) {
+                const isLastPatient = state.currentIdx >= PATIENTS_PER_LEVEL - 1;
+                el.fbActions.innerHTML = `
+                    <button id="btn-fb-next" class="action-btn w-full bg-gradient-to-r from-emerald-500 to-teal-600 text-white py-3 text-base">
+                        ${isLastPatient ? '🏆 完成本關 20 位檢傷，查看結算 →' : `下一位病人 (${state.currentIdx + 2}/20) →`}
+                    </button>
+                `;
+                document.getElementById('btn-fb-next').addEventListener('click', () => {
+                    el.fbModal.classList.remove('open');
+                    if (isLastPatient) {
+                        handleLevelComplete();
+                    } else {
+                        loadPatient(state.currentIdx + 1);
+                    }
+                });
+            } else {
+                el.fbActions.innerHTML = `
+                    <button id="btn-fb-retry" class="action-btn w-full bg-gradient-to-r from-sky-600 to-blue-600 text-white py-3 text-base">
+                        🔄 返回重新評估並作答
+                    </button>
+                `;
+                document.getElementById('btn-fb-retry').addEventListener('click', () => {
+                    el.fbModal.classList.remove('open');
+                    state.isPaused = false;
+                    if (isTimeout) {
+                        startTimer(); // 超時重試重新給 2 分鐘
+                    }
+                });
+            }
+
+            el.fbModal.classList.add('open');
+        }
+
+        // 完成一關 20 位病人結算與解鎖下一關
+        function handleLevelComplete() {
+            stopTimer();
+            const accuracy = Math.round((state.firstTryCorrectCount / PATIENTS_PER_LEVEL) * 100);
+            const avgTime = Math.max(1, Math.round(state.totalTimeSpentOnLevel / PATIENTS_PER_LEVEL));
+
+            // 儲存最高紀錄並解鎖下一關
+            const prev = state.clearedLevels[state.currentLevel];
+            state.clearedLevels[state.currentLevel] = {
+                accuracy: prev ? Math.max(prev.accuracy, accuracy) : accuracy,
+                avgTime
+            };
+            if (state.currentLevel >= state.unlockedLevel && state.currentLevel < TOTAL_LEVELS) {
+                state.unlockedLevel = state.currentLevel + 1;
+            }
+            saveProgress();
+
+            el.clearLevelNum.textContent = state.currentLevel;
+            el.clearAccuracy.textContent = `${accuracy}%`;
+            el.clearAvgTime.textContent = `${avgTime}s`;
+
+            const nextBtn = document.getElementById('btn-clear-next');
+            if (state.currentLevel >= TOTAL_LEVELS) {
+                nextBtn.textContent = '🎉 恭喜全 30 關通關！';
+            } else {
+                nextBtn.textContent = `進入第 ${state.currentLevel + 1} 關 →`;
+            }
+
+            el.clearModal.classList.add('open');
+        }
+
+        // =========================================
+        // 9. 事件綁定與鍵盤快捷鍵
+        // =========================================
+        function bindEvents() {
+            el.btnMeasure.addEventListener('click', measureVitals);
+            el.btnExtra.addEventListener('click', assessExtra);
+
+            // 五級檢傷按鈕點擊
+            document.querySelectorAll('.ttas-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const lv = parseInt(btn.dataset.level, 10);
+                    submitTriage(lv);
+                });
+            });
+
+            // 鍵盤快捷鍵 1~5 快速作答（僅在遊戲畫面且未開彈窗時生效）
+            document.addEventListener('keydown', (e) => {
+                if (el.viewGame.classList.contains('hidden')) return;
+                if (el.fbModal.classList.contains('open') || el.refModal.classList.contains('open') || el.clearModal.classList.contains('open')) return;
+                if (['1', '2', '3', '4', '5'].includes(e.key)) {
+                    submitTriage(parseInt(e.key, 10));
+                }
+            });
+
+            // 返回關卡地圖
+            el.btnBackMap.addEventListener('click', () => {
+                renderLobby();
+                showToast('已返回 30 關卡總覽地圖', '🗺️');
+            });
+
+            // 講師示範模式開關
+            el.toggleInstructor.addEventListener('change', (e) => {
+                state.instructorMode = e.target.checked;
+                renderLobby();
+                showToast(state.instructorMode ? '講師模式已開啟：全 30 關已解鎖' : '已切換回一般闖關模式', '👩‍🏫');
+            });
+
+            // 重置進度（使用雙擊確認，避免原生 confirm）
+            let resetConfirmPending = false;
+            document.getElementById('btn-reset-progress').addEventListener('click', (e) => {
+                if (!resetConfirmPending) {
+                    resetConfirmPending = true;
+                    e.target.textContent = '再點一次確認重置';
+                    showToast('請再次點擊以確認清除所有通關紀錄', '⚠️');
+                    setTimeout(() => {
+                        resetConfirmPending = false;
+                        e.target.textContent = '重置通關紀錄';
+                    }, 3500);
+                } else {
+                    resetConfirmPending = false;
+                    e.target.textContent = '重置通關紀錄';
+                    state.unlockedLevel = 1;
+                    state.clearedLevels = {};
+                    saveProgress();
+                    renderLobby();
+                    showToast('已重置所有通關進度', '🔄');
+                }
+            });
+
+            // 單關完成彈窗按鈕
+            document.getElementById('btn-clear-map').addEventListener('click', () => {
+                el.clearModal.classList.remove('open');
+                renderLobby();
+            });
+            document.getElementById('btn-clear-next').addEventListener('click', () => {
+                el.clearModal.classList.remove('open');
+                if (state.currentLevel < TOTAL_LEVELS) {
+                    startLevel(state.currentLevel + 1);
+                } else {
+                    renderLobby();
+                }
+            });
+
+            // TTAS 速查表彈窗
+            document.getElementById('btn-ref-guide').addEventListener('click', () => el.refModal.classList.add('open'));
+            document.getElementById('btn-ref-close').addEventListener('click', () => el.refModal.classList.remove('open'));
+            el.refModal.addEventListener('click', (e) => {
+                if (e.target === el.refModal) el.refModal.classList.remove('open');
+            });
+
+            // 音效切換
+            document.getElementById('btn-sound').addEventListener('click', () => {
+                const on = AudioFX.toggle();
+                document.getElementById('sound-icon').textContent = on ? '🔊' : '🔇';
+                document.getElementById('sound-label').textContent = on ? '音效開' : '靜音';
+                showToast(on ? '生理監視器音效已開啟' : '已切換為靜音模式', on ? '🔊' : '🔇');
+            });
+        }
+
+        // 網頁載入完成後初始化
+        window.onload = function () {
+            loadProgress();
+            bindEvents();
+            renderLobby();
+        };
+    </script>
+</body>
+</html>
